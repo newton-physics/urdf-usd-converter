@@ -1,3 +1,10 @@
+# Unreleased
+
+## Documentation
+
+- Added macOS installation instructions using the conda-forge `urdf-usd-converter` package
+  - `usd-exchange` publishes no macOS wheels to PyPI, so `pip install` fails on macOS
+
 # 0.4.0
 
 ## Breaking Changes

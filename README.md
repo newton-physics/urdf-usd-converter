@@ -41,6 +41,14 @@ urdf_usd_converter /path/to/robot.urdf /path/to/usd_robot
 
 See `urdf_usd_converter --help` for CLI arguments.
 
+The `usd-exchange` wheels on PyPI are available for Windows and Linux only, so `pip install` fails on macOS. On macOS, install the community-maintained [conda-forge](https://anaconda.org/conda-forge/urdf-usd-converter) package instead, which also works on Windows and Linux:
+
+```bash
+conda create -n urdf-usd -c conda-forge urdf-usd-converter
+conda activate urdf-usd
+urdf_usd_converter /path/to/robot.urdf /path/to/usd_robot
+```
+
 Alternatively, the same converter functionality can be accessed from the python module directly, which is useful when further transforming the USD data after conversion.
 
 ```python
