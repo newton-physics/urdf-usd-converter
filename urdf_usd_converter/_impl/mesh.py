@@ -217,7 +217,7 @@ def _convert_single_obj(
 
 def convert_obj(prim: Usd.Prim, input_path: pathlib.Path, data: ConversionData) -> UsdGeom.Mesh | UsdGeom.Xform:
     try:
-        scene = tinyobjloader.load(input_path, triangulate=False)  # Preserve quads and n-gons
+        scene = tinyobjloader.load(input_path, triangulate=False)
     except tinyobjloader.LoadError as e:
         Tf.Warn(f'Invalid input_path: "{input_path}" could not be parsed. {e}')
         return None
