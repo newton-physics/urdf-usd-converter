@@ -365,6 +365,17 @@ class TestGltfLoader(unittest.TestCase):
             with self.subTest(name), self.assertRaisesRegex(GltfError, f"Unsupported required extension: {name}"):
                 self._load(_document(extensionsUsed=[name], extensionsRequired=[name]))
 
+    def test_extensions_checked_before_buffers(self):
+        # A file that requires meshopt can have a placeholder buffer with no uri (without a fallback flag).
+        # Checking extensions before resolving buffers reports the unsupported extension instead of a missing buffer.
+        document = _document(
+            extensionsUsed=["EXT_meshopt_compression"],
+            extensionsRequired=["EXT_meshopt_compression"],
+            buffers=[{"byteLength": 12}],
+        )
+        with self.assertRaisesRegex(GltfError, "Unsupported required extension: EXT_meshopt_compression"):
+            self._load(document)
+
     def test_gaussian_splatting_required_warns_without_failing(self):
         model = self._load(
             _document(

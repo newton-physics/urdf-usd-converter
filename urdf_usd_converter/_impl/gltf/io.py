@@ -17,7 +17,7 @@ from urllib.parse import unquote, unquote_to_bytes
 
 from .errors import GltfError, warn_once
 
-__all__ = ["Buffer", "GltfSource", "note_image_reference", "read_bytes", "read_source"]
+__all__ = ["Buffer", "GltfSource", "note_image_reference", "read_bytes", "read_document", "resolve_source"]
 
 _GLB_MAGIC = b"glTF"
 _JSON_CHUNK = 0x4E4F534A
@@ -40,29 +40,32 @@ class GltfSource:
     skipped_buffers: dict[int, str] = field(default_factory=dict)
 
 
-def read_source(path: pathlib.Path) -> GltfSource:
+def read_document(path: pathlib.Path) -> tuple[dict, Buffer | None]:
     """
-    Return the JSON document and buffer list. A glTF magic header is read as GLB even without a .glb suffix.
+    Return the JSON document and optional GLB binary chunk without resolving external buffers.
+
+    A glTF magic header is read as GLB even without a .glb suffix.
 
     Args:
         path: The path to the glTF or GLB file.
 
     Returns:
-        The parsed JSON, the buffers in index order, and the warnings found while reading them.
+        The parsed JSON document and the GLB BIN chunk (or None for a .gltf file).
 
     Raises:
         GltfError: If the file cannot be parsed.
     """
     data = path.read_bytes()
     if data[:4] == _GLB_MAGIC or path.suffix.lower() == ".glb":
-        document, binary = _read_glb(data)
-    else:
-        document = _loads_json(data)
-        binary = None
-    warnings: list[str] = []
+        return _read_glb(data)
+    return _loads_json(data), None
+
+
+def resolve_source(document: dict, binary: Buffer | None, base_dir: pathlib.Path, warnings: list[str]) -> GltfSource:
+    """Resolve the buffer list for a parsed glTF document."""
     skipped_buffers: dict[int, str] = {}
-    buffers = _resolve_buffers(document, binary, path.parent, warnings, skipped_buffers)
-    return GltfSource(document=document, buffers=buffers, base_dir=path.parent, warnings=warnings, skipped_buffers=skipped_buffers)
+    buffers = _resolve_buffers(document, binary, base_dir, warnings, skipped_buffers)
+    return GltfSource(document=document, buffers=buffers, base_dir=base_dir, warnings=warnings, skipped_buffers=skipped_buffers)
 
 
 def note_image_reference(uri: str, base_dir: pathlib.Path, warnings: list[str]) -> None:

@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from .asset import AssetInfo, parse_asset
 from .errors import GltfError, warn_once
 from .geometry import Mesh, parse_meshes
-from .io import GltfSource, read_source
+from .io import GltfSource, read_document, resolve_source
 from .material import Material, parse_materials
 from .scene import Node, Scene, parse_nodes, parse_scenes
 from .texture import Image, Sampler, Texture, parse_images, parse_samplers, parse_textures
@@ -76,10 +76,10 @@ def load(path: str | pathlib.Path) -> Gltf:
 
 
 def _load(path: pathlib.Path) -> Gltf:
-    source = read_source(path)
-    document = source.document
-    warnings = source.warnings
+    document, binary = read_document(path)
+    warnings: list[str] = []
     used, required = _check_extensions(document, warnings)
+    source = resolve_source(document, binary, path.parent, warnings)
     if document.get("animations"):
         warn_once(warnings, "Animations are skipped.")
     if document.get("skins"):
