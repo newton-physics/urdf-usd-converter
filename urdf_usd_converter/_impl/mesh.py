@@ -101,8 +101,8 @@ def convert_stl(prim: Usd.Prim, input_path: pathlib.Path, data: ConversionData) 
 def _mesh_subsets_obj(
     mesh: UsdGeom.Mesh,
     input_path: pathlib.Path,
-    reader: tinyobjloader.ObjReader,
-    obj_mesh: tinyobjloader.mesh_t,
+    scene: tinyobjloader.ObjScene,
+    obj_mesh: tinyobjloader.Mesh,
     data: ConversionData,
 ):
     """
@@ -113,16 +113,16 @@ def _mesh_subsets_obj(
     Args:
         mesh: The USD mesh.
         input_path: The path to the OBJ file.
-        reader: The tinyobjloader reader.
+        scene: The tinyobjloader scene.
         obj_mesh: The tinyobjloader mesh.
         data: The conversion data.
     """
-    materials = reader.GetMaterials()
+    materials = scene.materials
 
     # Get a list of face numbers for each material_id from obj_mesh.material_ids.
     # If a material does not exist, the material_id for the face will be set to -1.
     face_list_by_material = {}
-    material_ids_array = np.array(obj_mesh.material_ids)
+    material_ids_array = np.asarray(obj_mesh.material_ids)
     unique_material_ids = np.unique(material_ids_array)
 
     if len(unique_material_ids) == 1:
@@ -159,7 +159,7 @@ def _mesh_subsets_obj(
 def _convert_single_obj(
     prim: Usd.Prim,
     input_path: pathlib.Path,
-    reader: tinyobjloader.ObjReader,
+    scene: tinyobjloader.ObjScene,
     data: ConversionData,
 ) -> UsdGeom.Mesh:
     """
@@ -168,42 +168,42 @@ def _convert_single_obj(
     Args:
         prim: The prim to convert the mesh to.
         input_path: The path to the OBJ file.
-        reader: The tinyobjloader reader.
+        scene: The tinyobjloader scene.
         materials_prims: The dictionary of material names and their prims.
         data: The conversion data.
 
     Returns:
         The USD mesh.
     """
-    shapes = reader.GetShapes()
-    attrib = reader.GetAttrib()
+    attrib = scene.attrib
 
     # This method only deals with a single mesh, so it only considers the first mesh.
-    obj_mesh = shapes[0].mesh
+    obj_mesh = scene.shapes[0].mesh
 
-    vertices = attrib.vertices
-    face_vertex_counts = obj_mesh.num_face_vertices
-    face_vertex_indices = obj_mesh.vertex_indices()
+    face_vertex_counts = np.asarray(obj_mesh.num_face_vertices, dtype=np.int32)
+    face_vertex_indices = np.asarray(obj_mesh.vertex_indices, dtype=np.int32)
 
-    points = convert_vec3f_array(np.asarray(vertices, dtype=np.float32).reshape(-1, 3))
+    points = convert_vec3f_array(attrib.vertices)
 
     normals = None
     if len(attrib.normals) > 0:
-        normals_data = convert_vec3f_array(np.asarray(attrib.normals, dtype=np.float32).reshape(-1, 3))
-        normals = usdex.core.Vec3fPrimvarData(UsdGeom.Tokens.faceVarying, normals_data, Vt.IntArray(obj_mesh.normal_indices()))
+        normals_data = convert_vec3f_array(attrib.normals)
+        normal_indices = Vt.IntArray.FromNumpy(np.asarray(obj_mesh.normal_indices, dtype=np.int32))
+        normals = usdex.core.Vec3fPrimvarData(UsdGeom.Tokens.faceVarying, normals_data, normal_indices)
         normals.index()  # re-index the normals to remove duplicates
 
     uvs = None
     if len(attrib.texcoords) > 0:
-        uv_data = convert_vec2f_array(np.asarray(attrib.texcoords, dtype=np.float32).reshape(-1, 2))
-        uvs = usdex.core.Vec2fPrimvarData(UsdGeom.Tokens.faceVarying, uv_data, Vt.IntArray(obj_mesh.texcoord_indices()))
+        uv_data = convert_vec2f_array(attrib.texcoords)
+        texcoord_indices = Vt.IntArray.FromNumpy(np.asarray(obj_mesh.texcoord_indices, dtype=np.int32))
+        uvs = usdex.core.Vec2fPrimvarData(UsdGeom.Tokens.faceVarying, uv_data, texcoord_indices)
         uvs.index()  # re-index the uvs to remove duplicates
 
     usd_mesh = usdex.core.definePolyMesh(
         prim.GetParent(),
         prim.GetName(),
-        faceVertexCounts=Vt.IntArray(face_vertex_counts),
-        faceVertexIndices=Vt.IntArray(face_vertex_indices),
+        faceVertexCounts=Vt.IntArray.FromNumpy(face_vertex_counts),
+        faceVertexIndices=Vt.IntArray.FromNumpy(face_vertex_indices),
         points=points,
         normals=normals,
         uvs=uvs,
@@ -213,31 +213,30 @@ def _convert_single_obj(
 
     # Create subsets for the mesh if there are multiple materials.
     # Material binding is done on the Geometry layer, so no binding is done at this stage.
-    _mesh_subsets_obj(usd_mesh, input_path, reader, obj_mesh, data)
+    _mesh_subsets_obj(usd_mesh, input_path, scene, obj_mesh, data)
 
     return usd_mesh
 
 
 def convert_obj(prim: Usd.Prim, input_path: pathlib.Path, data: ConversionData) -> UsdGeom.Mesh | UsdGeom.Xform:
-    reader = tinyobjloader.ObjReader()
-    config = tinyobjloader.ObjReaderConfig()
-    config.triangulate = False  # Preserve quads and n-gons
-    if not reader.ParseFromFile(str(input_path), config):
-        Tf.Warn(f'Invalid input_path: "{input_path}" could not be parsed. {reader.Error()}')
+    try:
+        scene = tinyobjloader.load(input_path, triangulate=False)
+    except tinyobjloader.LoadError as e:
+        Tf.Warn(f'Invalid input_path: "{input_path}" could not be parsed. {e}')
         return None
 
     # Store the material data from the OBJ file.
-    store_obj_material_data(input_path, reader, data)
+    store_obj_material_data(input_path, scene, data)
 
-    shapes = reader.GetShapes()
+    shapes = scene.shapes
     if len(shapes) == 0:
         Tf.Warn(f'Invalid input_path: "{input_path}" contains no meshes')
         return None
     elif len(shapes) == 1:
         # If there is only one shape, convert the single shape.
-        return _convert_single_obj(prim, input_path, reader, data)
+        return _convert_single_obj(prim, input_path, scene, data)
 
-    attrib = reader.GetAttrib()
+    attrib = scene.attrib
 
     names = []
     for shape in shapes:
@@ -248,18 +247,16 @@ def convert_obj(prim: Usd.Prim, input_path: pathlib.Path, data: ConversionData) 
     for shape, name, safe_name in zip(shapes, names, safe_names):
         obj_mesh = shape.mesh
 
-        face_vertex_counts = Vt.IntArray(obj_mesh.num_face_vertices)
+        face_vertex_counts = Vt.IntArray.FromNumpy(np.asarray(obj_mesh.num_face_vertices, dtype=np.int32))
 
         # Get indices directly as arrays
-        vertex_indices_in_shape = np.array(obj_mesh.vertex_indices(), dtype=np.int32)
+        vertex_indices_in_shape = np.asarray(obj_mesh.vertex_indices, dtype=np.int32)
 
         # Process vertices using NumPy for speed
         unique_vertex_indices = np.unique(vertex_indices_in_shape)
 
-        # Extract vertices: reshape attrib.vertices and use NumPy indexing
-        vertices_array = np.array(attrib.vertices, dtype=np.float32).reshape(-1, 3)
-        points_array = vertices_array[unique_vertex_indices]
-        points = convert_vec3f_array(np.asarray(points_array, dtype=np.float32).reshape(-1, 3))
+        # Extract vertices using NumPy indexing
+        points = convert_vec3f_array(attrib.vertices[unique_vertex_indices])
 
         # Remap indices using NumPy searchsorted
         face_vertex_indices = Vt.IntArray.FromNumpy(np.searchsorted(unique_vertex_indices, vertex_indices_in_shape))
@@ -267,11 +264,10 @@ def convert_obj(prim: Usd.Prim, input_path: pathlib.Path, data: ConversionData) 
         # Process normals
         normals = None
         if len(attrib.normals) > 0:
-            normal_indices_in_shape = np.array(obj_mesh.normal_indices(), dtype=np.int32)
+            normal_indices_in_shape = np.asarray(obj_mesh.normal_indices, dtype=np.int32)
             unique_normal_indices = np.unique(normal_indices_in_shape)
 
-            normals_array = np.array(attrib.normals, dtype=np.float32).reshape(-1, 3)
-            normals_data = convert_vec3f_array(normals_array[unique_normal_indices])
+            normals_data = convert_vec3f_array(attrib.normals[unique_normal_indices])
 
             remapped_normal_indices = Vt.IntArray.FromNumpy(np.searchsorted(unique_normal_indices, normal_indices_in_shape))
             normals = usdex.core.Vec3fPrimvarData(UsdGeom.Tokens.faceVarying, normals_data, remapped_normal_indices)
@@ -280,11 +276,10 @@ def convert_obj(prim: Usd.Prim, input_path: pathlib.Path, data: ConversionData) 
         # Process UV coordinates
         uvs = None
         if len(attrib.texcoords) > 0:
-            texcoord_indices_in_shape = np.array(obj_mesh.texcoord_indices(), dtype=np.int32)
+            texcoord_indices_in_shape = np.asarray(obj_mesh.texcoord_indices, dtype=np.int32)
             unique_texcoord_indices = np.unique(texcoord_indices_in_shape)
 
-            texcoords_array = np.array(attrib.texcoords, dtype=np.float32).reshape(-1, 2)
-            uv_data = convert_vec2f_array(texcoords_array[unique_texcoord_indices])
+            uv_data = convert_vec2f_array(attrib.texcoords[unique_texcoord_indices])
 
             remapped_texcoord_indices = Vt.IntArray.FromNumpy(np.searchsorted(unique_texcoord_indices, texcoord_indices_in_shape))
             uvs = usdex.core.Vec2fPrimvarData(UsdGeom.Tokens.faceVarying, uv_data, remapped_texcoord_indices)
@@ -305,7 +300,7 @@ def convert_obj(prim: Usd.Prim, input_path: pathlib.Path, data: ConversionData) 
 
         # Create subsets for the mesh if there are multiple materials.
         # Material binding is done on the Geometry layer, so no binding is done at this stage.
-        _mesh_subsets_obj(usd_mesh, input_path, reader, obj_mesh, data)
+        _mesh_subsets_obj(usd_mesh, input_path, scene, obj_mesh, data)
 
         if name != safe_name:
             usdex.core.setDisplayName(usd_mesh.GetPrim(), name)

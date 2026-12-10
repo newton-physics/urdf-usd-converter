@@ -1,9 +1,20 @@
 # Unreleased
 
+## Breaking Changes
+
+- Removed support for Python 3.10, which `tinyobjloader` 2.0 no longer supports and which reached end of life in October 2026
+
 ## Features
 
 - Added glTF (`.glb` and `.gltf`) mesh support
   - Only the meshes of the default scene are converted, with the node transforms applied to the geometry
+
+## Dependencies
+
+- Updated to `tinyobjloader>=2.0.1,<3`, its first stable 2.0 release
+  - Installing on Python 3.13 no longer builds `tinyobjloader` from source, which required a C++ compiler
+  - OBJ meshes load faster and with less memory; the converted USD is unchanged
+  - The warning for an OBJ file that cannot be opened now ends with `tinyobjloader`'s `I/O error` message
 
 # 0.4.0
 

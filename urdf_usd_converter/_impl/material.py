@@ -392,18 +392,17 @@ def _get_texture_asset_path(texture_path: pathlib.Path, texture_paths: dict[path
         return Sdf.AssetPath("")
 
 
-def store_obj_material_data(mesh_file_path: pathlib.Path, reader: tinyobjloader.ObjReader, data: ConversionData):
+def store_obj_material_data(mesh_file_path: pathlib.Path, scene: tinyobjloader.ObjScene, data: ConversionData):
     """
     Store the material data from the OBJ file.
     This is used to temporarily cache material parameters when loading an OBJ mesh.
 
     Args:
         mesh_file_path: The path to the mesh file.
-        reader: The tinyobjloader reader.
+        scene: The tinyobjloader scene.
         data: The conversion data.
     """
-    materials = reader.GetMaterials()
-    for material in materials:
+    for material in scene.materials:
         material_data = MaterialData()
         material_data.mesh_file_path = mesh_file_path
         material_data.name = material.name

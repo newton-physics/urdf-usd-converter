@@ -67,7 +67,7 @@ class TestConverter(ConverterTestCase):
         with usdex.test.ScopedDiagnosticChecker(
             self,
             [
-                (Tf.TF_DIAGNOSTIC_WARNING_TYPE, ".*could not be parsed. Cannot open file.*"),
+                (Tf.TF_DIAGNOSTIC_WARNING_TYPE, ".*could not be parsed. I/O error.*"),
             ],
             level=usdex.core.DiagnosticsLevel.eWarning,
         ):
