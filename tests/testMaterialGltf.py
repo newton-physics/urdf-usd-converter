@@ -215,27 +215,28 @@ class TestMaterialGltf(ConverterTestCase):
         self.assertAlmostEqual(self.get_material_opacity(self._material(stage, "unknown_alpha_mode")), 1.0, places=6)
 
     def test_alpha_of_base_color_texture(self):
-        # With BLEND or MASK the alpha channel of the base color texture is the opacity. The helpers only read a single channel
-        # (the first one), so the alpha is connected here.
+        # With BLEND or MASK the alpha channel of the base color texture is the opacity.
         stage, _ = self._convert()
 
         blend = self._material(stage, "texture_alpha_blend")
         texture, output = self._connected(self._preview(blend), "opacity")
         self.assertEqual(output, "a")
         self.assertEqual(texture.GetShaderId(), "UsdUVTexture")
-        # The same texture is the diffuse color.
-        self.assertEqual(self._connected(self._preview(blend), "diffuseColor")[0].GetPath(), texture.GetPath())
+        # The same texture file is used as the diffuse color.
+        diffuse_texture, _ = self._connected(self._preview(blend), "diffuseColor")
+        self.assertEqual(self._texture_file(texture), self._texture_file(diffuse_texture))
+        # The opacity Material Interface input is removed when driven by a texture.
+        self.assertFalse(blend.GetInput("opacity"))
 
-        # OpenPBR reads the alpha of the same file through a color4 reader.
+        # OpenPBR reads the alpha of the same file through a vector4 reader and extracts channel 3.
         mtlx = usdex.core.computeEffectiveMtlxSurfaceShader(blend)
-        separate, output = self._connected(mtlx, "geometry_opacity")
-        self.assertEqual(separate.GetShaderId(), "ND_separate4_color4")
-        self.assertEqual(output, "outa")
-        reader, _ = self._connected(separate, "in")
-        self.assertEqual(reader.GetShaderId(), "ND_tiledimage_color4")
-        color_reader, _ = self._connected(mtlx, "base_color")
-        for input_name in ("file", "texcoord"):
-            self.assertEqual(reader.GetInput(input_name).GetAttr().GetConnections(), color_reader.GetInput(input_name).GetAttr().GetConnections())
+        extract, output = self._connected(mtlx, "geometry_opacity")
+        self.assertEqual(extract.GetShaderId(), "ND_extract_vector4")
+        self.assertEqual(output, "out")
+        self.assertEqual(extract.GetInput("index").Get(), 3)
+        reader, _ = self._connected(extract, "in")
+        self.assertEqual(reader.GetShaderId(), "ND_tiledimage_vector4")
+        self.assertEqual(self._texture_file(reader), self._texture_file(diffuse_texture))
 
         # OPAQUE ignores the alpha.
         opaque = self._material(stage, "texture_alpha_opaque")
@@ -284,14 +285,15 @@ class TestMaterialGltf(ConverterTestCase):
                     metallic_texture, metallic_output = self._connected(preview, "metallic")
                     self.assertEqual(roughness_output, "g", msg=name)
                     self.assertEqual(metallic_output, "b", msg=name)
-                    self.assertEqual(roughness_texture.GetPath(), metallic_texture.GetPath(), msg=name)
                     self.assertEqual(self._texture_file(roughness_texture), pathlib.Path("./Textures/metallic_roughness.png"), msg=name)
+                    self.assertEqual(self._texture_file(metallic_texture), pathlib.Path("./Textures/metallic_roughness.png"), msg=name)
                     occlusion = self._connected(preview, "occlusion")
                     if has_occlusion:
+                        self.assertEqual(roughness_texture.GetPath(), metallic_texture.GetPath(), msg=name)
                         self.assertEqual(occlusion[1], "r", msg=name)
                         self.assertEqual(occlusion[0].GetPath(), roughness_texture.GetPath(), msg=name)
                     else:
-                        # The R channel is not an occlusion, so the connection made by the ORM helper is removed.
+                        # The R channel is not an occlusion, so separate roughness (G) and metallic (B) helpers leave occlusion unconnected.
                         self.assertIsNone(occlusion, msg=name)
 
                     if openpbr:
@@ -301,6 +303,71 @@ class TestMaterialGltf(ConverterTestCase):
                         self.assertIsNotNone(self._connected(mtlx, "base_metalness"), msg=name)
 
                 self.assertTrue((output_dir / "Payload" / "Textures" / "metallic_roughness.png").exists())
+
+    def test_metallic_roughness_zero_factor_skips_channel(self):
+        # A 0 metallicFactor or roughnessFactor disables only that channel of metallicRoughnessTexture; the other channel still reads the texture.
+        source_dir = pathlib.Path(self.tmpDir())
+        png_bytes = (_ASSETS / "metallic_roughness.png").read_bytes()
+        (source_dir / "mr.png").write_bytes(png_bytes)
+
+        materials = [
+            {
+                "name": "metallic_zero",
+                "pbrMetallicRoughness": {
+                    "metallicFactor": 0.0,
+                    "roughnessFactor": 1.0,
+                    "metallicRoughnessTexture": {"index": 0},
+                },
+            },
+            {
+                "name": "roughness_zero",
+                "pbrMetallicRoughness": {
+                    "metallicFactor": 1.0,
+                    "roughnessFactor": 0.0,
+                    "metallicRoughnessTexture": {"index": 0},
+                },
+            },
+        ]
+        normals = np.array([[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0]], dtype=np.float32)
+        document = _gltf_document(
+            [
+                {"POSITION": _POSITIONS, "NORMAL": normals, "material": 0},
+                {"POSITION": _POSITIONS + np.array([2.0, 0.0, 0.0], dtype=np.float32), "NORMAL": normals, "material": 1},
+            ],
+            materials=materials,
+            textures=[{"source": 0}],
+            images=[{"uri": "mr.png"}],
+        )
+        (source_dir / "mesh.gltf").write_text(json.dumps(document), encoding="utf-8")
+        (source_dir / "robot.urdf").write_text(
+            '<?xml version="1.0"?><robot name="mr_zero_channel"><link name="base">'
+            '<visual><geometry><mesh filename="mesh.gltf"/></geometry></visual>'
+            '<collision><geometry><box size="1 1 1"/></geometry></collision>'
+            "</link></robot>",
+            encoding="utf-8",
+        )
+
+        with usdex.test.ScopedDiagnosticChecker(self, [], level=usdex.core.DiagnosticsLevel.eWarning):
+            asset_path = urdf_usd_converter.Converter().convert(str(source_dir / "robot.urdf"), str(self.tmpDir()))
+        self.assertIsNotNone(asset_path)
+        stage = Usd.Stage.Open(asset_path.path)
+        self.assertIsValidUsd(stage)
+
+        metallic_zero = self._material(stage, "metallic_zero")
+        preview = self._preview(metallic_zero)
+        roughness_tex, roughness_out = self._connected(preview, "roughness")
+        self.assertEqual(roughness_out, "g")
+        self.assertEqual(self._texture_file(roughness_tex), pathlib.Path("./Textures/mr.png"))
+        self.assertIsNone(self._connected(preview, "metallic"))
+        self.assertAlmostEqual(self._get_input_value(preview, "metallic"), 0.0, places=6)
+
+        roughness_zero = self._material(stage, "roughness_zero")
+        preview = self._preview(roughness_zero)
+        metallic_tex, metallic_out = self._connected(preview, "metallic")
+        self.assertEqual(metallic_out, "b")
+        self.assertEqual(self._texture_file(metallic_tex), pathlib.Path("./Textures/mr.png"))
+        self.assertIsNone(self._connected(preview, "roughness"))
+        self.assertAlmostEqual(self._get_input_value(preview, "roughness"), 0.0, places=6)
 
     def test_metallic_roughness_factors_are_not_applied_to_texture(self):
         stage, _ = self._convert()

@@ -164,25 +164,35 @@ def _convert_pbr_material(
         usdex.core.computeEffectivePreviewSurfaceShader(material_prim).CreateInput("ior", Sdf.ValueTypeNames.Float).Set(material_data.ior)
         usdex.core.computeEffectiveMtlxSurfaceShader(material_prim).CreateInput("specular_ior", Sdf.ValueTypeNames.Float).Set(material_data.ior)
 
-    textures = (
-        (material_data.diffuse_texture_path, usdex.core.addColorTextureToPbrMaterial),
-        (material_data.normal_texture_path, usdex.core.addNormalTextureToPbrMaterial),
-        (material_data.roughness_texture_path, usdex.core.addRoughnessTextureToPbrMaterial),
-        (material_data.metallic_texture_path, usdex.core.addMetallicTextureToPbrMaterial),
-        (material_data.opacity_texture_path, usdex.core.addOpacityTextureToPbrMaterial),
-    )
-    for texture_path, add_texture in textures:
-        if texture_path:
-            add_texture(material_prim, _get_texture_asset_path(texture_path, texture_paths, data))
+    if material_data.diffuse_texture_path:
+        usdex.core.addColorTextureToPbrMaterial(material_prim, _get_texture_asset_path(material_data.diffuse_texture_path, texture_paths, data))
 
-    if material_data.opacity_from_diffuse_texture and material_data.diffuse_texture_path:
-        _connect_diffuse_alpha_to_preview_opacity(material_prim)
-        _connect_diffuse_alpha_to_mtlx_opacity(material_prim)
+    if material_data.normal_texture_path:
+        usdex.core.addNormalTextureToPbrMaterial(material_prim, _get_texture_asset_path(material_data.normal_texture_path, texture_paths, data))
+
+    if material_data.roughness_texture_path:
+        usdex.core.addRoughnessTextureToPbrMaterial(
+            material_prim,
+            _get_texture_asset_path(material_data.roughness_texture_path, texture_paths, data),
+            channel=material_data.roughness_texture_channel,
+        )
+
+    if material_data.metallic_texture_path:
+        usdex.core.addMetallicTextureToPbrMaterial(
+            material_prim,
+            _get_texture_asset_path(material_data.metallic_texture_path, texture_paths, data),
+            channel=material_data.metallic_texture_channel,
+        )
+
+    if material_data.opacity_texture_path:
+        usdex.core.addOpacityTextureToPbrMaterial(
+            material_prim,
+            _get_texture_asset_path(material_data.opacity_texture_path, texture_paths, data),
+            channel=material_data.opacity_texture_channel,
+        )
 
     if material_data.orm_texture_path:
         usdex.core.addOrmTextureToPbrMaterial(material_prim, _get_texture_asset_path(material_data.orm_texture_path, texture_paths, data))
-        if not material_data.occlusion_in_orm_texture:
-            _clear_preview_occlusion(material_prim)
 
     _set_opacity_threshold(material_prim, material_data)
 
@@ -248,24 +258,27 @@ def _convert_preview_material(
 
     if material_data.roughness_texture_path:
         usdex.core.addRoughnessTextureToPreviewMaterial(
-            material_prim, _get_texture_asset_path(material_data.roughness_texture_path, texture_paths, data)
+            material_prim,
+            _get_texture_asset_path(material_data.roughness_texture_path, texture_paths, data),
+            channel=material_data.roughness_texture_channel,
         )
 
     if material_data.metallic_texture_path:
         usdex.core.addMetallicTextureToPreviewMaterial(
-            material_prim, _get_texture_asset_path(material_data.metallic_texture_path, texture_paths, data)
+            material_prim,
+            _get_texture_asset_path(material_data.metallic_texture_path, texture_paths, data),
+            channel=material_data.metallic_texture_channel,
         )
 
     if material_data.opacity_texture_path:
-        usdex.core.addOpacityTextureToPreviewMaterial(material_prim, _get_texture_asset_path(material_data.opacity_texture_path, texture_paths, data))
-
-    if material_data.opacity_from_diffuse_texture and material_data.diffuse_texture_path:
-        _connect_diffuse_alpha_to_preview_opacity(material_prim)
+        usdex.core.addOpacityTextureToPreviewMaterial(
+            material_prim,
+            _get_texture_asset_path(material_data.opacity_texture_path, texture_paths, data),
+            channel=material_data.opacity_texture_channel,
+        )
 
     if material_data.orm_texture_path:
         usdex.core.addOrmTextureToPreviewMaterial(material_prim, _get_texture_asset_path(material_data.orm_texture_path, texture_paths, data))
-        if not material_data.occlusion_in_orm_texture:
-            _clear_preview_occlusion(material_prim)
 
     _set_opacity_threshold(material_prim, material_data)
 
@@ -302,69 +315,6 @@ def _set_opacity_threshold(material_prim: UsdShade.Material, material_data: Mate
         return
     surface_shader: UsdShade.Shader = usdex.core.computeEffectivePreviewSurfaceShader(material_prim)
     surface_shader.CreateInput("opacityThreshold", Sdf.ValueTypeNames.Float).Set(float(material_data.opacity_threshold))
-
-
-def _clear_preview_occlusion(material_prim: UsdShade.Material):
-    """
-    The ORM helper connects the R channel to the occlusion. Disconnect it when R is not an occlusion
-    (a glTF metallicRoughnessTexture leaves R unused). OpenPBR has no occlusion input, so only UsdPreviewSurface is changed.
-
-    TODO: Replace this with the roughness and metallic helpers once they can select a channel (planned for a future usd-exchange release).
-    """
-    surface_shader: UsdShade.Shader = usdex.core.computeEffectivePreviewSurfaceShader(material_prim)
-    occlusion = surface_shader.GetInput("occlusion")
-    if occlusion:
-        occlusion.GetAttr().ClearConnections()
-        occlusion.GetAttr().Clear()
-
-
-def _connect_diffuse_alpha_to_preview_opacity(material_prim: UsdShade.Material):
-    """
-    Connect the alpha channel of the diffuse texture to the UsdPreviewSurface opacity (glTF baseColorTexture alpha).
-
-    TODO: Replace this with the opacity helper once it can select a channel (planned for a future usd-exchange release).
-    """
-    surface_shader: UsdShade.Shader = usdex.core.computeEffectivePreviewSurfaceShader(material_prim)
-    diffuse_color = surface_shader.GetInput("diffuseColor")
-    texture_shader = UsdShade.Shader(diffuse_color.GetConnectedSource()[0].GetPrim())
-    alpha = texture_shader.CreateOutput("a", Sdf.ValueTypeNames.Float)
-    surface_shader.GetInput("opacity").ConnectToSource(alpha)
-
-
-def _connect_diffuse_alpha_to_mtlx_opacity(material_prim: UsdShade.Material):
-    """
-    Connect the alpha channel of the diffuse texture to the OpenPBR geometry_opacity.
-    The color3 image reader of the base color has no alpha, so a color4 image reader of the same file is added and its alpha is extracted.
-
-    TODO: Replace this with the opacity helper once it can select a channel (planned for a future usd-exchange release).
-    """
-    surface_shader: UsdShade.Shader = usdex.core.computeEffectiveMtlxSurfaceShader(material_prim)
-    base_color = surface_shader.GetInput("base_color")
-    color_reader = UsdShade.Shader(base_color.GetConnectedSource()[0].GetPrim())
-
-    stage = material_prim.GetPrim().GetStage()
-    material_path = material_prim.GetPath()
-
-    alpha_reader = UsdShade.Shader.Define(stage, material_path.AppendChild("MtlxBaseColorAlphaTexture"))
-    alpha_reader.CreateIdAttr("ND_tiledimage_color4")
-    alpha_reader.CreateInput("default", Sdf.ValueTypeNames.Color4f).Set(Gf.Vec4f(1.0, 1.0, 1.0, 1.0))
-    # Read the same file with the same texture coordinates and tiling as the base color.
-    for name, value_type in (("file", Sdf.ValueTypeNames.Asset), ("texcoord", Sdf.ValueTypeNames.Float2)):
-        source = color_reader.GetInput(name)
-        if source:
-            alpha_reader.CreateInput(name, value_type).GetAttr().SetConnections(source.GetAttr().GetConnections())
-    for name in ("uvoffset", "uvtiling"):
-        source = color_reader.GetInput(name)
-        if source and source.Get() is not None:
-            alpha_reader.CreateInput(name, Sdf.ValueTypeNames.Float2).Set(source.Get())
-    color = alpha_reader.CreateOutput("out", Sdf.ValueTypeNames.Color4f)
-
-    separate = UsdShade.Shader.Define(stage, material_path.AppendChild("MtlxSeparateBaseColorAlpha"))
-    separate.CreateIdAttr("ND_separate4_color4")
-    separate.CreateInput("in", Sdf.ValueTypeNames.Color4f).ConnectToSource(color)
-    alpha = separate.CreateOutput("outa", Sdf.ValueTypeNames.Float)
-
-    surface_shader.GetInput("geometry_opacity").ConnectToSource(alpha)
 
 
 def _get_texture_asset_path(texture_path: pathlib.Path, texture_paths: dict[pathlib.Path, str], data: ConversionData) -> Sdf.AssetPath:

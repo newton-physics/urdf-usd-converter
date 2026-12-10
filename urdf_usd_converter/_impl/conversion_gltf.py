@@ -806,7 +806,9 @@ def _create_material_data(
         # glTF multiplies the alpha of the texture by the alpha of the factor, but the two cannot be combined here.
         # An alpha of the factor below 1 is used as the scalar opacity (the alpha of the texture is not used).
         # Otherwise the alpha of the texture is the opacity. For OPAQUE the alpha is ignored.
-        material_data.opacity_from_diffuse_texture = alpha_mode != gltf.OPAQUE and bool(np.isclose(alpha, 1.0))
+        if alpha_mode != gltf.OPAQUE and bool(np.isclose(alpha, 1.0)):
+            material_data.opacity_texture_path = base_color_path
+            material_data.opacity_texture_channel = usdex.core.TextureChannel.eA
         if not np.allclose(color, 1.0):
             warn(f"{label} has a baseColorFactor color that is not applied to its baseColorTexture")
 
@@ -816,15 +818,23 @@ def _create_material_data(
 
     metallic_roughness_path = resolver.path(material.metallic_roughness_texture, label)
     occlusion_path = resolver.path(material.occlusion_texture, label)
-    if metallic_roughness_path is not None and material_data.metallic == 0.0 and material_data.roughness == 0.0:
-        metallic_roughness_path = None
-    if metallic_roughness_path is not None:
+    use_roughness_texture = metallic_roughness_path is not None and material_data.roughness > 0.0
+    use_metallic_texture = metallic_roughness_path is not None and material_data.metallic > 0.0
+    if use_roughness_texture and use_metallic_texture and occlusion_path == metallic_roughness_path:
+        # The occlusion shares the image with metallic and roughness (an ORM texture).
         material_data.orm_texture_path = metallic_roughness_path
-        # The occlusion is only supported when it shares the image with the metallic roughness (an ORM texture).
-        material_data.occlusion_in_orm_texture = occlusion_path == metallic_roughness_path
-        if not np.isclose(material_data.metallic, 1.0) or not np.isclose(material_data.roughness, 1.0):
-            warn(f"{label} has a metallicFactor or roughnessFactor that is not applied to its metallicRoughnessTexture")
-    if occlusion_path is not None and occlusion_path != metallic_roughness_path:
+    else:
+        if use_roughness_texture:
+            material_data.roughness_texture_path = metallic_roughness_path
+            material_data.roughness_texture_channel = usdex.core.TextureChannel.eG
+        if use_metallic_texture:
+            material_data.metallic_texture_path = metallic_roughness_path
+            material_data.metallic_texture_channel = usdex.core.TextureChannel.eB
+    if (use_roughness_texture and not np.isclose(material_data.roughness, 1.0)) or (
+        use_metallic_texture and not np.isclose(material_data.metallic, 1.0)
+    ):
+        warn(f"{label} has a metallicFactor or roughnessFactor that is not applied to its metallicRoughnessTexture")
+    if occlusion_path is not None and occlusion_path != material_data.orm_texture_path:
         warn(f"{label} has an occlusionTexture that is not shared with its metallicRoughnessTexture. The occlusionTexture is ignored")
 
     # Normal.
