@@ -7,7 +7,7 @@ license = {text = "Apache-2.0"}
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
 dependencies = [
-    "usd-exchange>=3.0.1",
+    "usd-exchange>=3.1.0rc6",
     "newton-usd-schemas>=0.4.0",
     "numpy-stl>=3.2",
     "tinyobjloader>=2.0.1,<3",
