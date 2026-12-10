@@ -31,6 +31,12 @@ _WARNED_REQUIRED = {
     "KHR_gaussian_splatting",
 }
 
+# Texture format extensions that are skipped with a warning even when they appear in extensionsRequired.
+_UNSUPPORTED_TEXTURE_EXTENSIONS = {
+    "KHR_texture_basisu",
+    "EXT_texture_webp",
+}
+
 
 @dataclass
 class Gltf:
@@ -120,13 +126,20 @@ def _check_extensions(document: dict, warnings: list[str]) -> tuple[list[str], l
     missing = sorted(set(required) - set(used))
     if missing:
         raise GltfError(f"extensionsRequired is not listed in extensionsUsed: {', '.join(missing)}")
-    # Draco and meshopt fail here when required. When only used, parse_meshes skips the primitives that cannot be read.
-    unsupported = sorted(set(required) - _SUPPORTED_REQUIRED - _WARNED_REQUIRED)
+    # Draco, meshopt, and unknown extensions fail here when required.
+    # Texture and material extensions fall back with a warning so the geometry is still converted.
+    unsupported = sorted(
+        name
+        for name in set(required) - _SUPPORTED_REQUIRED - _WARNED_REQUIRED - _UNSUPPORTED_TEXTURE_EXTENSIONS
+        if not name.startswith("KHR_materials_")
+    )
     if unsupported:
         raise GltfError(f"Unsupported required extension: {', '.join(unsupported)}")
     if "KHR_gaussian_splatting" in used:
         warn_once(warnings, "KHR_gaussian_splatting is skipped.")
     for name in used:
-        if name.startswith("KHR_materials_"):
+        if name in _UNSUPPORTED_TEXTURE_EXTENSIONS:
+            warn_once(warnings, f"{name} is not supported. Affected textures are skipped.")
+        elif name.startswith("KHR_materials_"):
             warn_once(warnings, f"{name} is ignored with a warning. Only core PBR is used.")
     return used, required

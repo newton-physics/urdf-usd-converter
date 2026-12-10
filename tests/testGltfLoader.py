@@ -387,6 +387,20 @@ class TestGltfLoader(unittest.TestCase):
         self.assertEqual(model.extensions_required, ["KHR_gaussian_splatting"])
         self.assertEqual(model.warnings, ["KHR_gaussian_splatting is skipped."])
 
+    def test_texture_and_material_extensions_required_warn_without_failing(self):
+        for name, expected_warning in (
+            ("KHR_texture_basisu", "KHR_texture_basisu is not supported. Affected textures are skipped."),
+            ("EXT_texture_webp", "EXT_texture_webp is not supported. Affected textures are skipped."),
+            (
+                "KHR_materials_pbrSpecularGlossiness",
+                "KHR_materials_pbrSpecularGlossiness is ignored with a warning. Only core PBR is used.",
+            ),
+        ):
+            with self.subTest(name):
+                model = self._load(_document(extensionsUsed=[name], extensionsRequired=[name]))
+                self.assertEqual(model.extensions_required, [name])
+                self.assertEqual(model.warnings, [expected_warning])
+
     def test_unsupported_features_warn(self):
         model = self._load(
             _document(
