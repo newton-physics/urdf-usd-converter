@@ -180,6 +180,9 @@ def _resolve_buffers(
         byte_length = int(entry["byteLength"])
         uri = entry.get("uri")
         if uri is None:
+            if _is_meshopt_fallback_buffer(entry):
+                buffers.append(b"")
+                continue
             if index != 0 or glb_binary is None:
                 raise GltfError(f"buffers[{index}] has no data. In GLB, only buffers[0] can use the BIN chunk.")
             payload: Buffer | None = glb_binary
@@ -194,6 +197,15 @@ def _resolve_buffers(
             raise GltfError(f"buffers[{index}] is shorter than byteLength.")
         buffers.append(_clip_buffer(payload, byte_length))
     return buffers
+
+
+def _is_meshopt_fallback_buffer(entry: dict) -> bool:
+    """Return True if the buffer is a meshopt fallback placeholder with no URI."""
+    extensions = entry.get("extensions") or {}
+    return any(
+        isinstance(extensions.get(name), dict) and bool(extensions[name].get("fallback", False))
+        for name in ("EXT_meshopt_compression", "KHR_meshopt_compression")
+    )
 
 
 def _clip_buffer(payload: Buffer, byte_length: int) -> Buffer:

@@ -701,10 +701,12 @@ class TestGltfLoader(unittest.TestCase):
         self.assertIs(first.indices, second.indices)
 
     def test_compressed_primitive_is_skipped(self):
-        # The primitive that cannot be read is skipped with a warning, and the others are kept.
+        # The primitive that has no uncompressed fallback is skipped with a warning, and the others are kept.
         builder = _Builder()
         positions, indices = builder.add_triangle()
-        compressed = {"attributes": {"POSITION": positions}, "extensions": {"KHR_draco_mesh_compression": {}}}
+        draco_only_positions = len(builder.accessors)
+        builder.accessors.append({"componentType": 5126, "count": 3, "type": "VEC3"})
+        compressed = {"attributes": {"POSITION": draco_only_positions}, "extensions": {"KHR_draco_mesh_compression": {}}}
         plain = {"attributes": {"POSITION": positions}, "indices": indices}
         document = builder.document(
             meshes=[{"primitives": [compressed, plain]}],
@@ -720,9 +722,20 @@ class TestGltfLoader(unittest.TestCase):
             ["KHR_draco_mesh_compression is not supported. meshes[0].primitives[0] was skipped because it cannot be read."],
         )
 
+    def test_draco_primitive_uses_uncompressed_fallback(self):
+        _, document = _triangle_mesh_document(extensionsUsed=["KHR_draco_mesh_compression"])
+        document["meshes"][0]["primitives"][0]["extensions"] = {"KHR_draco_mesh_compression": {}}
+
+        model = self._load(document)
+
+        self.assertEqual(len(model.meshes[0].primitives), 1)
+        self.assertEqual(model.warnings, ["KHR_draco_mesh_compression is not supported."])
+
     def test_meshopt_primitive_is_skipped(self):
         _, document = _triangle_mesh_document()
         document["bufferViews"][0]["extensions"] = {"EXT_meshopt_compression": {}}
+        document["buffers"][0].pop("uri", None)
+        document["buffers"][0]["extensions"] = {"EXT_meshopt_compression": {"fallback": True}}
 
         model = self._load(document)
 
@@ -731,6 +744,16 @@ class TestGltfLoader(unittest.TestCase):
             model.warnings,
             ["EXT_meshopt_compression is not supported. meshes[0].primitives[0] was skipped because it cannot be read."],
         )
+
+    def test_meshopt_primitive_uses_uncompressed_fallback(self):
+        _, document = _triangle_mesh_document(extensionsUsed=["EXT_meshopt_compression"])
+        document["bufferViews"][0]["extensions"] = {"EXT_meshopt_compression": {}}
+        document["buffers"][0]["extensions"] = {"EXT_meshopt_compression": {"fallback": True}}
+
+        model = self._load(document)
+
+        self.assertEqual(len(model.meshes[0].primitives), 1)
+        self.assertEqual(model.warnings, ["EXT_meshopt_compression is not supported."])
 
     def test_compression_extension_without_primitive_warns(self):
         _, document = _triangle_mesh_document(extensionsUsed=["KHR_draco_mesh_compression"])

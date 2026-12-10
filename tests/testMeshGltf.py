@@ -762,3 +762,75 @@ class TestMeshGltf(ConverterTestCase):
 
         self.assertIsNone(mesh)
         self.assertFalse(stage.GetPrimAtPath("/Root/unused").IsValid())
+
+    def test_draco_gltf(self):
+        # mesh_draco_compression.gltf requires KHR_draco_mesh_compression (no fallback), so it fails.
+        # mesh_draco_compression_fallback.gltf uses KHR_draco_mesh_compression with uncompressed fallback data, so it converts.
+        input_path = "tests/data/mesh_draco_gltf.urdf"
+        output_dir = self.tmpDir()
+
+        converter = urdf_usd_converter.Converter()
+        with usdex.test.ScopedDiagnosticChecker(
+            self,
+            [
+                _warning(r".*mesh_draco_compression\.gltf.*Unsupported required extension: KHR_draco_mesh_compression.*"),
+                _warning(r".*KHR_draco_mesh_compression is not supported\..*mesh_draco_compression_fallback\.gltf.*"),
+            ],
+            level=usdex.core.DiagnosticsLevel.eWarning,
+        ):
+            asset_path = converter.convert(input_path, output_dir)
+        self.assertIsNotNone(asset_path)
+
+        stage = Usd.Stage.Open(asset_path.path)
+        self.assertIsValidUsd(stage)
+
+        geometry_path = stage.GetDefaultPrim().GetPath().AppendChild("Geometry")
+        # The required-Draco link has no converted visual mesh.
+        draco_prim = stage.GetPrimAtPath(geometry_path.AppendChild("base").AppendChild("mesh_draco").AppendChild("mesh_draco_compression"))
+        self.assertFalse(draco_prim.IsA(UsdGeom.Mesh))
+        self.assertEqual(draco_prim.GetChildren(), [])
+        # The fallback-Draco link converts using the uncompressed fallback bufferViews.
+        fallback_prim = stage.GetPrimAtPath(
+            geometry_path.AppendChild("base").AppendChild("mesh_draco_fallback").AppendChild("mesh_draco_compression_fallback")
+        )
+        self.assertTrue(fallback_prim.IsValid())
+        self.assertTrue(fallback_prim.IsA(UsdGeom.Mesh))
+        mesh = UsdGeom.Mesh(fallback_prim)
+        self.assertEqual(len(mesh.GetPointsAttr().Get()), 196)
+        self.assertEqual(len(mesh.GetFaceVertexCountsAttr().Get()), 148)
+
+    def test_meshopt_gltf(self):
+        # mesh_meshopt_compression.gltf requires EXT_meshopt_compression (no fallback data), so it fails.
+        # mesh_meshopt_compression_fallback.gltf uses EXT_meshopt_compression with an uncompressed fallback buffer, so it converts.
+        input_path = "tests/data/mesh_meshopt_gltf.urdf"
+        output_dir = self.tmpDir()
+
+        converter = urdf_usd_converter.Converter()
+        with usdex.test.ScopedDiagnosticChecker(
+            self,
+            [
+                _warning(r".*mesh_meshopt_compression\.gltf.*Unsupported required extension: EXT_meshopt_compression.*"),
+                _warning(r".*EXT_meshopt_compression is not supported\..*mesh_meshopt_compression_fallback\.gltf.*"),
+            ],
+            level=usdex.core.DiagnosticsLevel.eWarning,
+        ):
+            asset_path = converter.convert(input_path, output_dir)
+        self.assertIsNotNone(asset_path)
+
+        stage = Usd.Stage.Open(asset_path.path)
+        self.assertIsValidUsd(stage)
+
+        geometry_path = stage.GetDefaultPrim().GetPath().AppendChild("Geometry")
+        # The required-meshopt link has no converted visual mesh.
+        meshopt_prim = stage.GetPrimAtPath(geometry_path.AppendChild("base").AppendChild("mesh_meshopt").AppendChild("mesh_meshopt_compression"))
+        self.assertFalse(meshopt_prim.IsA(UsdGeom.Mesh))
+        self.assertEqual(meshopt_prim.GetChildren(), [])
+        # The fallback-meshopt link converts using the uncompressed fallback buffer.
+        fallback_prim = stage.GetPrimAtPath(
+            geometry_path.AppendChild("base").AppendChild("mesh_meshopt_fallback").AppendChild("mesh_meshopt_compression_fallback")
+        )
+        self.assertTrue(fallback_prim.IsValid())
+        self.assertTrue(fallback_prim.IsA(UsdGeom.Mesh))
+        mesh = UsdGeom.Mesh(fallback_prim)
+        self.assertEqual(len(mesh.GetPointsAttr().Get()), 196)
+        self.assertEqual(len(mesh.GetFaceVertexCountsAttr().Get()), 148)

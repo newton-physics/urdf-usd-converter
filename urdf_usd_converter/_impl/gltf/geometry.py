@@ -92,7 +92,7 @@ def parse_meshes(document: dict, buffers: list[bytes], warnings: list[str]) -> l
     for mesh_index, raw in enumerate(document.get("meshes", [])):
         primitives: list[Primitive] = []
         for primitive_index, primitive in enumerate(raw.get("primitives", [])):
-            compression = _compression_name(document, primitive)
+            compression = _compression_name(document, buffers, primitive)
             if compression is not None:
                 seen_compression.add(compression)
                 warn_once(
@@ -121,29 +121,42 @@ def parse_meshes(document: dict, buffers: list[bytes], warnings: list[str]) -> l
     return meshes
 
 
-def _compression_name(document: dict, primitive: dict) -> str | None:
-    """Return the compression extension on this primitive, if it cannot be read."""
-    if _DRACO in primitive.get("extensions", {}):
-        return _DRACO
+def _compression_name(document: dict, buffers: list[bytes], primitive: dict) -> str | None:
+    """Return the compression extension on this primitive, if it has no uncompressed fallback."""
     accessor_indices = [int(value) for value in primitive.get("attributes", {}).values()]
     if "indices" in primitive:
         accessor_indices.append(int(primitive["indices"]))
+    if _DRACO in primitive.get("extensions", {}) and _draco_missing_fallback(document, accessor_indices):
+        return _DRACO
     for accessor_index in accessor_indices:
-        meshopt = _meshopt_name(document, accessor_index)
+        meshopt = _meshopt_name(document, buffers, accessor_index)
         if meshopt is not None:
             return meshopt
     return None
 
 
-def _meshopt_name(document: dict, accessor_index: int) -> str | None:
-    """Return the meshopt extension on the bufferView of this accessor, if any."""
+def _draco_missing_fallback(document: dict, accessor_indices: list[int]) -> bool:
+    """Return True if any accessor of a Draco primitive has no uncompressed data."""
+    accessors = document["accessors"]
+    for accessor_index in accessor_indices:
+        accessor = accessors[accessor_index]
+        if "bufferView" not in accessor and "sparse" not in accessor:
+            return True
+    return False
+
+
+def _meshopt_name(document: dict, buffers: list[bytes], accessor_index: int) -> str | None:
+    """Return the meshopt extension on the bufferView of this accessor, if it has no uncompressed fallback."""
     accessor = document["accessors"][accessor_index]
     if "bufferView" not in accessor:
         return None
-    extensions = document["bufferViews"][int(accessor["bufferView"])].get("extensions") or {}
+    buffer_view = document["bufferViews"][int(accessor["bufferView"])]
+    extensions = buffer_view.get("extensions") or {}
     for name in _MESHOPT:
         if name in extensions:
-            return name
+            idx = int(buffer_view["buffer"])
+            if idx < 0 or idx >= len(buffers) or len(buffers[idx]) == 0:
+                return name
     return None
 
 
