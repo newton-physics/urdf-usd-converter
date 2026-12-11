@@ -513,15 +513,41 @@ class TestMeshGltf(ConverterTestCase):
         # V is flipped for USD.
         np.testing.assert_allclose(np.array(primvars_api.GetPrimvar("st").ComputeFlattened()), [[0, 1], [1, 1], [0, 0]])
 
+    def test_flat_normals_when_missing(self):
+        # Primitives without NORMAL get per-face flat normals (uniform interpolation).
+        # A negative-scale node flips the winding, so the computed normal follows the flipped face.
+        positions = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], dtype=np.float32)
+        indices = np.array([0, 1, 2, 0, 2, 3], dtype=np.uint16)
+        stage = self._convert_file(_gltf_document([{"POSITION": positions, "indices": indices}], nodes=[{"mesh": 0, "scale": [-1, 1, 1]}]))
+        self.assertIsValidUsd(stage)
+
+        normals = UsdGeom.PrimvarsAPI(self._only_mesh(stage).GetPrim()).GetPrimvar("normals")
+        self.assertEqual(normals.GetInterpolation(), UsdGeom.Tokens.uniform)
+        np.testing.assert_allclose(np.array(normals.ComputeFlattened()), [[0, 0, 1], [-1, 0, 0]], atol=1e-6)
+
+    def test_flat_normals_degenerate_triangles(self):
+        # Zero-area triangles (repeated vertex or collinear vertices) produce zero normals without NaN.
+        positions = np.array([[0, 0, 0], [1, 0, 0], [2, 0, 0], [0, 1, 0]], dtype=np.float32)
+        indices = np.array([0, 0, 1, 0, 1, 2, 0, 1, 3], dtype=np.uint16)
+        stage = self._convert_file(_gltf_document([{"POSITION": positions, "indices": indices}]))
+
+        normals = np.array(UsdGeom.PrimvarsAPI(self._only_mesh(stage).GetPrim()).GetPrimvar("normals").ComputeFlattened())
+        self.assertFalse(np.isnan(normals).any())
+        np.testing.assert_allclose(normals, [[0, 0, 0], [0, 0, 0], [0, 0, 1]], atol=1e-6)
+
     def test_normals_on_only_some_primitives(self):
-        primitives = [{"POSITION": _POSITIONS, "NORMAL": _NORMALS}, {"POSITION": _POSITIONS}]
+        # Mixing primitives with and without NORMAL uses faceVarying interpolation:
+        # authored vertex normals are kept and missing ones get per-face flat normals.
+        authored_normals = np.array([[0, -1, 0]] * 3, dtype=np.float32)
+        shifted = _POSITIONS + np.array([2, 0, 0], dtype=np.float32)
+        primitives = [{"POSITION": _POSITIONS, "NORMAL": authored_normals}, {"POSITION": shifted}]
 
-        stage = self._convert_file(
-            _gltf_document(primitives),
-            diagnostics=[_warning(".*Only some primitives have NORMAL. The normals are ignored.*")],
-        )
+        stage = self._convert_file(_gltf_document(primitives))
+        self.assertIsValidUsd(stage)
 
-        self.assertFalse(UsdGeom.PrimvarsAPI(self._only_mesh(stage).GetPrim()).GetPrimvar("normals").IsDefined())
+        normals = UsdGeom.PrimvarsAPI(self._only_mesh(stage).GetPrim()).GetPrimvar("normals")
+        self.assertEqual(normals.GetInterpolation(), UsdGeom.Tokens.faceVarying)
+        np.testing.assert_allclose(np.array(normals.ComputeFlattened()), [[0, -1, 0]] * 3 + [[0, 0, 1]] * 3, atol=1e-6)
 
     def test_uvs_on_only_some_primitives(self):
         # The vertices of a primitive without TEXCOORD_0 get (0, 0). The primitives without UVs differ in size.

@@ -57,7 +57,7 @@ class _MergedGeometry:
     """
 
     points: np.ndarray  # (N, 3) float32. The world transform is baked.
-    normals: _IndexedValues | None  # (N, 3) float32 per vertex, as unique values with an index per vertex.
+    normals: _IndexedValues | None  # (N, 3) float32, as unique values with an index per vertex, face, or face-vertex.
     uvs: _IndexedValues | None  # (N, 2) float32 per vertex, as unique values with an index per vertex. V is flipped for USD.
     # COLOR_0 as the display color. glTF vertex colors are linear, the same as USD display colors, so they are used as they are.
     # Only the geometry of the primitives with COLOR_0 has them, and every vertex of it has a color.
@@ -68,6 +68,7 @@ class _MergedGeometry:
     # This is only used when there are two or more entries.
     subsets: dict[int | None, np.ndarray]
     double_sided: bool
+    normals_interpolation: str = UsdGeom.Tokens.vertex
 
 
 @dataclass
@@ -164,7 +165,7 @@ def _define_mesh(
     normals = None
     if geometry.normals is not None:
         normals = usdex.core.Vec3fPrimvarData(
-            UsdGeom.Tokens.vertex, convert_vec3f_array(geometry.normals.values), Vt.IntArray.FromNumpy(geometry.normals.indices)
+            geometry.normals_interpolation, convert_vec3f_array(geometry.normals.values), Vt.IntArray.FromNumpy(geometry.normals.indices)
         )
 
     uvs = None
@@ -258,6 +259,7 @@ def _merge_geometry(model: gltf.Gltf, warn: _Warner, vertex_colors: bool = False
     has_color_alpha = False  # Whether a primitive has an RGBA COLOR_0.
     double_sided = False  # Whether a material of a merged primitive is double sided, even if the material is ignored.
     index_chunks: list[np.ndarray] = []
+    chunk_has_normals: list[bool] = []
     # (material index, face count) in face order.
     face_runs: list[tuple[int | None, int]] = []
 
@@ -381,6 +383,7 @@ def _merge_geometry(model: gltf.Gltf, warn: _Warner, vertex_colors: bool = False
                     has_color_alpha = has_color_alpha or colors.shape[1] == 4
 
             index_chunks.append((triangles + block.offset).astype(np.int32).reshape(-1))
+            chunk_has_normals.append(normals is not None)
             face_runs.append((material, len(triangles)))
 
     if not index_chunks:
@@ -403,12 +406,43 @@ def _merge_geometry(model: gltf.Gltf, warn: _Warner, vertex_colors: bool = False
         return np.ascontiguousarray(array if kept is None else array[kept], dtype=np.float32)
 
     block_counts = [len(block_points) for block_points in point_blocks]
+    kept_points = select(points)
 
-    merged_normals = None
     if all(offset is not None for offset in normal_blocks):
+        # Every primitive has NORMAL: keep the authored per-vertex normals.
         merged_normals = _pooled_values(normal_pool, normal_blocks, block_counts, kept)
-    elif any(offset is not None for offset in normal_blocks):
-        warn("Only some primitives have NORMAL. The normals are ignored")
+        normals_interpolation = UsdGeom.Tokens.vertex
+    elif not any(offset is not None for offset in normal_blocks):
+        # No primitive has NORMAL: compute one flat normal per face (glTF spec).
+        face_normals = _flat_normals(kept_points, face_vertex_indices.reshape(-1, 3))
+        unique_normals, normal_indices = _index_values(face_normals, 3)
+        merged_normals = _IndexedValues(values=unique_normals, indices=normal_indices)
+        normals_interpolation = UsdGeom.Tokens.uniform
+    else:
+        # Mixed primitives: keep authored vertex normals and compute flat normals for the rest as faceVarying.
+        pool_values = np.concatenate(normal_pool.chunks)
+        vertex_normals = select(
+            np.concatenate(
+                [
+                    pool_values[offset : offset + count] if offset is not None else np.zeros((count, 3), dtype=np.float32)
+                    for offset, count in zip(normal_blocks, block_counts)
+                ]
+            )
+        )
+        normal_chunks: list[np.ndarray] = []
+        index_start = 0
+        for chunk, has_normal in zip(index_chunks, chunk_has_normals):
+            index_end = index_start + len(chunk)
+            chunk_indices = face_vertex_indices[index_start:index_end]
+            if has_normal:
+                normal_chunks.append(vertex_normals[chunk_indices])
+            else:
+                chunk_face_normals = _flat_normals(kept_points, chunk_indices.reshape(-1, 3))
+                normal_chunks.append(np.repeat(chunk_face_normals, 3, axis=0))
+            index_start = index_end
+        unique_normals, normal_indices = _index_values(np.concatenate(normal_chunks), 3)
+        merged_normals = _IndexedValues(values=unique_normals, indices=normal_indices)
+        normals_interpolation = UsdGeom.Tokens.faceVarying
 
     merged_uvs = None
     if any(offset is not None for offset in uv_blocks):
@@ -435,7 +469,7 @@ def _merge_geometry(model: gltf.Gltf, warn: _Warner, vertex_colors: bool = False
         face_start += face_count
 
     return _MergedGeometry(
-        points=select(points),
+        points=kept_points,
         normals=merged_normals,
         uvs=merged_uvs,
         display_colors=merged_colors,
@@ -443,6 +477,7 @@ def _merge_geometry(model: gltf.Gltf, warn: _Warner, vertex_colors: bool = False
         face_vertex_indices=np.ascontiguousarray(face_vertex_indices, dtype=np.int32),
         subsets={material: np.concatenate(runs) for material, runs in subsets.items()},
         double_sided=double_sided,
+        normals_interpolation=normals_interpolation,
     )
 
 
@@ -565,6 +600,20 @@ def _transform_normals(normals: np.ndarray, matrix3: np.ndarray) -> np.ndarray:
     length = np.linalg.norm(transformed, axis=1, keepdims=True)
     np.divide(transformed, length, out=transformed, where=length > 0.0)
     return transformed.astype(np.float32)
+
+
+def _flat_normals(points: np.ndarray, triangles: np.ndarray) -> np.ndarray:
+    """
+    Compute one unit flat normal per triangle from its vertex positions.
+    Degenerate triangles keep a zero normal.
+    """
+    p0 = points[triangles[:, 0]].astype(np.float64, copy=False)
+    p1 = points[triangles[:, 1]].astype(np.float64, copy=False)
+    p2 = points[triangles[:, 2]].astype(np.float64, copy=False)
+    cross = np.cross(p1 - p0, p2 - p0)
+    length = np.linalg.norm(cross, axis=1, keepdims=True)
+    np.divide(cross, length, out=cross, where=length > 0.0)
+    return cross.astype(np.float32)
 
 
 def _flip_v(uvs: np.ndarray) -> np.ndarray:
