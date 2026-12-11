@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import pathlib
 
+import usdex.core
 from pxr import Gf
 
 __all__ = ["MaterialData"]
@@ -43,13 +44,26 @@ class MaterialData:
         self.metallic: float = 0.0
         self.ior: float = 0.0
 
+        # True when diffuse_color and emissive_color are already linear (glTF).
+        # Otherwise they are sRGB values and are converted to linear when the material is authored.
+        self.linear_color: bool = False
+
+        # The opacity threshold (UsdPreviewSurface opacityThreshold). None leaves the threshold unset.
+        self.opacity_threshold: float | None = None
+
         self.diffuse_texture_path: pathlib.Path | None = None
         self.specular_texture_path: pathlib.Path | None = None
         self.emissive_texture_path: pathlib.Path | None = None
         self.normal_texture_path: pathlib.Path | None = None
         self.roughness_texture_path: pathlib.Path | None = None
+        self.roughness_texture_channel: usdex.core.TextureChannel | None = None
         self.metallic_texture_path: pathlib.Path | None = None
+        self.metallic_texture_channel: usdex.core.TextureChannel | None = None
         self.opacity_texture_path: pathlib.Path | None = None
+        self.opacity_texture_channel: usdex.core.TextureChannel | None = None
+
+        # A packed ORM texture where R is occlusion, G is roughness, and B is metallic.
+        self.orm_texture_path: pathlib.Path | None = None
 
     def get_display_name(self) -> str:
         """

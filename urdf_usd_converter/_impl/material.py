@@ -83,11 +83,16 @@ def _copy_textures(material_cache: MaterialCache, data: ConversionData):
         local_texture_dir.mkdir(parents=True)
 
     for texture_path in material_cache.texture_paths:
-        # At this stage, the existence has already been checked.
-        if texture_path.exists():
-            unique_file_name = material_cache.texture_paths[texture_path]
+        unique_file_name = material_cache.texture_paths[texture_path]
+        local_texture_path = local_texture_dir / unique_file_name
 
-            local_texture_path = local_texture_dir / unique_file_name
+        # An image embedded in a mesh file (glTF) has no file of its own, so its bytes are written out as they are.
+        embedded_texture = data.embedded_textures.get(texture_path)
+        if embedded_texture is not None:
+            local_texture_path.write_bytes(embedded_texture)
+            Tf.Status(f"Wrote embedded texture of {texture_path.parent} to {local_texture_path}")
+        # At this stage, the existence has already been checked.
+        elif texture_path.exists():
             shutil.copyfile(texture_path, local_texture_path)
             Tf.Status(f"Copied texture {texture_path} to {local_texture_path}")
 
@@ -146,7 +151,7 @@ def _convert_pbr_material(
     material_prim = usdex.core.definePbrMaterial(
         parent,
         safe_name,
-        color=usdex.core.sRgbToLinear(material_data.diffuse_color),
+        color=_get_linear_color(material_data.diffuse_color, material_data),
         opacity=material_data.opacity,
         roughness=material_data.roughness,
         metallic=material_data.metallic,
@@ -159,16 +164,37 @@ def _convert_pbr_material(
         usdex.core.computeEffectivePreviewSurfaceShader(material_prim).CreateInput("ior", Sdf.ValueTypeNames.Float).Set(material_data.ior)
         usdex.core.computeEffectiveMtlxSurfaceShader(material_prim).CreateInput("specular_ior", Sdf.ValueTypeNames.Float).Set(material_data.ior)
 
-    textures = (
-        (material_data.diffuse_texture_path, usdex.core.addColorTextureToPbrMaterial),
-        (material_data.normal_texture_path, usdex.core.addNormalTextureToPbrMaterial),
-        (material_data.roughness_texture_path, usdex.core.addRoughnessTextureToPbrMaterial),
-        (material_data.metallic_texture_path, usdex.core.addMetallicTextureToPbrMaterial),
-        (material_data.opacity_texture_path, usdex.core.addOpacityTextureToPbrMaterial),
-    )
-    for texture_path, add_texture in textures:
-        if texture_path:
-            add_texture(material_prim, _get_texture_asset_path(texture_path, texture_paths, data))
+    if material_data.diffuse_texture_path:
+        usdex.core.addColorTextureToPbrMaterial(material_prim, _get_texture_asset_path(material_data.diffuse_texture_path, texture_paths, data))
+
+    if material_data.normal_texture_path:
+        usdex.core.addNormalTextureToPbrMaterial(material_prim, _get_texture_asset_path(material_data.normal_texture_path, texture_paths, data))
+
+    if material_data.roughness_texture_path:
+        usdex.core.addRoughnessTextureToPbrMaterial(
+            material_prim,
+            _get_texture_asset_path(material_data.roughness_texture_path, texture_paths, data),
+            channel=material_data.roughness_texture_channel,
+        )
+
+    if material_data.metallic_texture_path:
+        usdex.core.addMetallicTextureToPbrMaterial(
+            material_prim,
+            _get_texture_asset_path(material_data.metallic_texture_path, texture_paths, data),
+            channel=material_data.metallic_texture_channel,
+        )
+
+    if material_data.opacity_texture_path:
+        usdex.core.addOpacityTextureToPbrMaterial(
+            material_prim,
+            _get_texture_asset_path(material_data.opacity_texture_path, texture_paths, data),
+            channel=material_data.opacity_texture_channel,
+        )
+
+    if material_data.orm_texture_path:
+        usdex.core.addOrmTextureToPbrMaterial(material_prim, _get_texture_asset_path(material_data.orm_texture_path, texture_paths, data))
+
+    _set_opacity_threshold(material_prim, material_data)
 
     emissive_color = _get_linear_emissive_color(material_data)
     if emissive_color != [0, 0, 0] or material_data.emissive_texture_path:
@@ -204,7 +230,7 @@ def _convert_preview_material(
     Returns:
         The material prim.
     """
-    diffuse_color = usdex.core.sRgbToLinear(material_data.diffuse_color)
+    diffuse_color = _get_linear_color(material_data.diffuse_color, material_data)
     emissive_color = _get_linear_emissive_color(material_data)
 
     # Build kwargs for material properties
@@ -232,16 +258,29 @@ def _convert_preview_material(
 
     if material_data.roughness_texture_path:
         usdex.core.addRoughnessTextureToPreviewMaterial(
-            material_prim, _get_texture_asset_path(material_data.roughness_texture_path, texture_paths, data)
+            material_prim,
+            _get_texture_asset_path(material_data.roughness_texture_path, texture_paths, data),
+            channel=material_data.roughness_texture_channel,
         )
 
     if material_data.metallic_texture_path:
         usdex.core.addMetallicTextureToPreviewMaterial(
-            material_prim, _get_texture_asset_path(material_data.metallic_texture_path, texture_paths, data)
+            material_prim,
+            _get_texture_asset_path(material_data.metallic_texture_path, texture_paths, data),
+            channel=material_data.metallic_texture_channel,
         )
 
     if material_data.opacity_texture_path:
-        usdex.core.addOpacityTextureToPreviewMaterial(material_prim, _get_texture_asset_path(material_data.opacity_texture_path, texture_paths, data))
+        usdex.core.addOpacityTextureToPreviewMaterial(
+            material_prim,
+            _get_texture_asset_path(material_data.opacity_texture_path, texture_paths, data),
+            channel=material_data.opacity_texture_channel,
+        )
+
+    if material_data.orm_texture_path:
+        usdex.core.addOrmTextureToPreviewMaterial(material_prim, _get_texture_asset_path(material_data.orm_texture_path, texture_paths, data))
+
+    _set_opacity_threshold(material_prim, material_data)
 
     if emissive_color != [0, 0, 0] or material_data.emissive_texture_path:
         usdex.core.addEmissiveColorToPreviewMaterial(material_prim, emissive_color)
@@ -258,9 +297,24 @@ def _convert_preview_material(
     return material_prim
 
 
+def _get_linear_color(color: Gf.Vec3f, material_data: MaterialData) -> Gf.Vec3f:
+    # glTF colors are already linear, the others are sRGB.
+    return color if material_data.linear_color else usdex.core.sRgbToLinear(color)
+
+
 def _get_linear_emissive_color(material_data: MaterialData) -> Gf.Vec3f:
     # sRgbToLinear can return slightly negative components, which the emissive helpers reject
-    return Gf.Vec3f(*(max(0.0, c) for c in usdex.core.sRgbToLinear(material_data.emissive_color)))
+    return Gf.Vec3f(*(max(0.0, c) for c in _get_linear_color(material_data.emissive_color, material_data)))
+
+
+def _set_opacity_threshold(material_prim: UsdShade.Material, material_data: MaterialData):
+    """
+    Set the UsdPreviewSurface opacityThreshold (glTF alphaMode MASK). OpenPBR has no such input.
+    """
+    if material_data.opacity_threshold is None:
+        return
+    surface_shader: UsdShade.Shader = usdex.core.computeEffectivePreviewSurfaceShader(material_prim)
+    surface_shader.CreateInput("opacityThreshold", Sdf.ValueTypeNames.Float).Set(float(material_data.opacity_threshold))
 
 
 def _get_texture_asset_path(texture_path: pathlib.Path, texture_paths: dict[pathlib.Path, str], data: ConversionData) -> Sdf.AssetPath:
