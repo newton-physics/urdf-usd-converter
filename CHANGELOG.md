@@ -11,6 +11,12 @@
   - OBJ meshes load faster and with less memory; the converted USD is unchanged
   - The warning for an OBJ file that cannot be opened now ends with `tinyobjloader`'s `I/O error` message
 
+## Fixes
+
+- Fixed a link whose parent is a merged inertial-only link being dropped along with its joint
+  - The link is now authored under the rigid body that received the merged inertia, placed through both joints
+  - Its joint keeps that rigid body as `body0`
+
 # 0.4.0
 
 ## Breaking Changes

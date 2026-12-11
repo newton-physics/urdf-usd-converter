@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<robot name="dummy_inertia_descendant">
+  <!-- The inertial-only child is merged into the base, and the wheel hangs from that child. -->
+  <link name="base">
+    <collision>
+      <geometry>
+        <box size="0.5 0.3 0.2"/>
+      </geometry>
+    </collision>
+  </link>
+  <link name="mass_frame">
+    <inertial>
+      <mass value="10.0"/>
+      <inertia ixx="0.2" ixy="0" ixz="0" iyy="0.3" iyz="0" izz="0.4"/>
+    </inertial>
+  </link>
+  <joint name="base_to_mass_frame" type="fixed">
+    <origin xyz="0.1 0 0" rpy="0 0 1.5707963267948966"/>
+    <parent link="base"/>
+    <child link="mass_frame"/>
+  </joint>
+
+  <link name="wheel">
+    <inertial>
+      <mass value="1.0"/>
+      <inertia ixx="0.02" ixy="0" ixz="0" iyy="0.02" iyz="0" izz="0.01"/>
+    </inertial>
+    <collision>
+      <geometry>
+        <cylinder radius="0.1" length="0.05"/>
+      </geometry>
+    </collision>
+  </link>
+  <joint name="wheel_joint" type="continuous">
+    <origin xyz="0 0.2 0.1" rpy="0 0 0"/>
+    <parent link="mass_frame"/>
+    <child link="wheel"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+</robot>

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import pathlib
 
-from pxr import Gf, Usd, UsdPhysics
+from pxr import Gf, Usd, UsdGeom, UsdPhysics
 
 import urdf_usd_converter
 from tests.util.ConverterTestCase import ConverterTestCase
@@ -198,3 +198,40 @@ class TestDummyInertiaMerge(ConverterTestCase):
         self.assertFalse(side.GetChild("side_inertia").IsValid())
         physics = stage.GetDefaultPrim().GetChild("Physics")
         self.assertNotIn("side_inertia_joint", {child.GetName() for child in physics.GetChildren()})
+
+    def test_descendant_of_merged_dummy_inertia_is_kept(self):
+        """
+        A link whose parent is a merged inertial-only child is still authored.
+
+        The wheel hangs from the merged child, so it moves to the surviving parent and is placed
+        through both joints. Its joint keeps the wheel and uses the parent as body0.
+        """
+        input_path = "tests/data/dummy_inertia_descendant.urdf"
+        output_dir = self.tmpDir()
+
+        converter = urdf_usd_converter.Converter()
+        asset_path = converter.convert(input_path, output_dir)
+        self.assertIsNotNone(asset_path)
+        self.assertTrue(pathlib.Path(asset_path.path).exists())
+
+        stage: Usd.Stage = Usd.Stage.Open(asset_path.path)
+        self.assertIsValidUsd(stage)
+
+        base = stage.GetDefaultPrim().GetChild("Geometry").GetChild("base")
+        wheel = base.GetChild("wheel")
+        self.assertFalse(base.GetChild("mass_frame").IsValid())
+        self.assertTrue(wheel.IsValid())
+        self.assertTrue(wheel.HasAPI(UsdPhysics.RigidBodyAPI))
+        self.assertAlmostEqual(UsdPhysics.MassAPI(base).GetMassAttr().Get(), 10.0, places=6)
+
+        # (0.1, 0, 0) then a quarter turn about z, then (0, 0.2, 0.1): the wheel sits at (-0.1, 0, 0.1).
+        local = UsdGeom.Xformable(wheel).GetLocalTransformation()
+        self.assertTrue(Gf.IsClose(local.ExtractTranslation(), Gf.Vec3d(-0.1, 0.0, 0.1), 1e-6))
+        self.assertTrue(Gf.IsClose(local.TransformDir(Gf.Vec3d(1, 0, 0)), Gf.Vec3d(0, 1, 0), 1e-6))
+
+        physics = stage.GetDefaultPrim().GetChild("Physics")
+        self.assertEqual({child.GetName() for child in physics.GetChildren()}, {"root_joint", "wheel_joint"})
+        wheel_joint = UsdPhysics.RevoluteJoint(physics.GetChild("wheel_joint"))
+        self.assertTrue(wheel_joint)
+        self.assertEqual(wheel_joint.GetBody0Rel().GetTargets(), ["/dummy_inertia_descendant/Geometry/base"])
+        self.assertEqual(wheel_joint.GetBody1Rel().GetTargets(), ["/dummy_inertia_descendant/Geometry/base/wheel"])
