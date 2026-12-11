@@ -584,6 +584,8 @@ def _texture_transform_matrix(transform: gltf.TextureTransform | None) -> np.nda
         return np.identity(3)
     cos, sin = np.cos(transform.rotation), np.sin(transform.rotation)
     translation = np.array([[1.0, 0.0, transform.offset[0]], [0.0, 1.0, transform.offset[1]], [0.0, 0.0, 1.0]])
+    # Matches the Khronos glTF-Sample-Renderer (material.js) and Blender's exporter.
+    # The GLSL mat3 in the KHR_texture_transform README looks transposed because GLSL mat3 is column-major.
     rotation = np.array([[cos, sin, 0.0], [-sin, cos, 0.0], [0.0, 0.0, 1.0]])
     scale = np.diag([transform.scale[0], transform.scale[1], 1.0])
     return translation @ rotation @ scale
@@ -806,9 +808,12 @@ def _create_material_data(
         # glTF multiplies the alpha of the texture by the alpha of the factor, but the two cannot be combined here.
         # An alpha of the factor below 1 is used as the scalar opacity (the alpha of the texture is not used).
         # Otherwise the alpha of the texture is the opacity. For OPAQUE the alpha is ignored.
-        if alpha_mode != gltf.OPAQUE and bool(np.isclose(alpha, 1.0)):
-            material_data.opacity_texture_path = base_color_path
-            material_data.opacity_texture_channel = usdex.core.TextureChannel.eA
+        if alpha_mode != gltf.OPAQUE:
+            if bool(np.isclose(alpha, 1.0)):
+                material_data.opacity_texture_path = base_color_path
+                material_data.opacity_texture_channel = usdex.core.TextureChannel.eA
+            else:
+                warn(f"{label} has a baseColorFactor alpha below 1 with a baseColorTexture. The texture alpha is ignored")
         if not np.allclose(color, 1.0):
             warn(f"{label} has a baseColorFactor color that is not applied to its baseColorTexture")
 

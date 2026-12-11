@@ -107,14 +107,18 @@ class TestMeshGltf(ConverterTestCase):
         converter = urdf_usd_converter.Converter()
         # vertexColor_mat is for the cube with COLOR_0. The vertex colors are used as the display color instead of the material.
         # texture_mat has a roughnessFactor (0.5) together with a metallicRoughnessTexture. The factor is not applied.
-        # (base_color_texture_opacity_mat has a baseColorFactor of (1, 1, 1, 0.5) with a baseColorTexture,
-        # but the alpha is the scalar opacity, so there is no warning for it.)
+        # base_color_texture_opacity_mat has a baseColorFactor of (1, 1, 1, 0.5) with a baseColorTexture, so the texture alpha is ignored.
         with usdex.test.ScopedDiagnosticChecker(
             self,
             [
                 (
                     Tf.TF_DIAGNOSTIC_WARNING_TYPE,
                     '.*Material "vertexColor_mat" is ignored for a primitive with COLOR_0. The vertex colors are used as the display color instead.*',
+                ),
+                (
+                    Tf.TF_DIAGNOSTIC_WARNING_TYPE,
+                    '.*Material "base_color_texture_opacity_mat" has a baseColorFactor alpha below 1 '
+                    "with a baseColorTexture. The texture alpha is ignored.*",
                 ),
                 (
                     Tf.TF_DIAGNOSTIC_WARNING_TYPE,

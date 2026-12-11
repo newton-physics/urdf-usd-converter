@@ -26,6 +26,8 @@ _WARNINGS = [
     _warning('.*Material "different_texture_transform" has textures with different KHR_texture_transform.*'),
     _warning(".*Only TEXCOORD_0 and COLOR_0 are supported. The other sets are ignored.*"),
     _warning('.*Material "uv1" has a texture that uses TEXCOORD_1. Only TEXCOORD_0 is supported, so TEXCOORD_0 is used.*'),
+    _warning('.*Material "texture_alpha_factor_blend" has a baseColorFactor alpha below 1 with a baseColorTexture. The texture alpha is ignored.*'),
+    _warning('.*Material "texture_alpha_factor_mask" has a baseColorFactor alpha below 1 with a baseColorTexture. The texture alpha is ignored.*'),
     _warning('.*Material "tinted" has a baseColorFactor color that is not applied to its baseColorTexture.*'),
     _warning('.*Material "other_occlusion" has an occlusionTexture that is not shared with its metallicRoughnessTexture.*'),
     _warning('.*Material "mr_factors" has a metallicFactor or roughnessFactor that is not applied to its metallicRoughnessTexture.*'),
@@ -243,8 +245,7 @@ class TestMaterialGltf(ConverterTestCase):
         self.assertIsNone(self._connected(self._preview(opaque), "opacity"))
 
     def test_alpha_factor_with_base_color_texture(self):
-        # An alpha of the baseColorFactor below 1 is the scalar opacity. The texture is used as it is, and there is no warning
-        # because the color of the factor is white.
+        # An alpha of the baseColorFactor below 1 is the scalar opacity. The texture alpha is ignored with a warning.
         stage, _ = self._convert()
 
         for name in ("texture_alpha_factor_blend", "texture_alpha_factor_mask"):
