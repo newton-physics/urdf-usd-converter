@@ -57,9 +57,6 @@ def convert_link(parent: Usd.Prim, having_articulation_root: bool, link: Element
     # Store custom attributes and custom elements for the specified element.
     convert_undefined_elements(link, link_prim, data)
 
-    children = data.link_hierarchy.get_link_children(link.name)
-    joints = data.link_hierarchy.get_link_joints(link.name)
-
     # Ghost, a visual-only fixed link, and a merged inertial-only child are not rigid bodies.
     if data.link_hierarchy.classify_link(link) is not LinkRole.GHOST:
         prim_over = data.content[Tokens.Physics].OverridePrim(link_prim.GetPath())
@@ -101,15 +98,34 @@ def convert_link(parent: Usd.Prim, having_articulation_root: bool, link: Element
     for geometry, name, safe_name in zip(geometries, names, safe_names):
         convert_geometry(link_prim, name, safe_name, geometry, data)
 
-    if len(children) > 0:
-        for child, joint in zip(children, joints):
-            # This child's inertial data was copied onto the parent. It has no other data to author.
-            if data.link_hierarchy.is_merged_dummy_inertia_link(child):
-                continue
-            child_xform = convert_link(link_prim, having_articulation_root, child, data)
-            set_transform(child_xform, joint)
+    _convert_children(link_prim, having_articulation_root, link, [], data)
 
     return link_xform
+
+
+def _convert_children(
+    link_prim: Usd.Prim,
+    having_articulation_root: bool,
+    link: ElementLink,
+    parent_joints: list[ElementJoint],
+    data: ConversionData,
+):
+    """
+    Author the children of `link` under `link_prim`.
+
+    The inertial data of a merged inertial-only child was copied onto its parent, so that child is not authored.
+    Its own children hang from `link_prim` instead, placed through the joint to the merged child and then their own.
+    """
+    children = data.link_hierarchy.get_link_children(link.name)
+    joints = data.link_hierarchy.get_link_joints(link.name)
+    for child, joint in zip(children, joints):
+        if data.link_hierarchy.is_merged_dummy_inertia_link(child):
+            _convert_children(link_prim, having_articulation_root, child, [*parent_joints, joint], data)
+            continue
+        child_xform = convert_link(link_prim, having_articulation_root, child, data)
+        for parent_joint in parent_joints:
+            set_transform(child_xform, parent_joint)
+        set_transform(child_xform, joint)
 
 
 def _no_mass_source_message(link: ElementLink, joint: ElementJoint, mimic_links: list[str]) -> str:
