@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.11, <3.14"
 
 [[package]]
@@ -525,7 +525,7 @@ requires-dist = [
     { name = "numpy-stl", specifier = ">=3.2" },
     { name = "pycollada", specifier = ">=0.9.2" },
     { name = "tinyobjloader", specifier = ">=2.0.1,<3" },
-    { name = "usd-exchange", specifier = ">=3.1.0rc6" },
+    { name = "usd-exchange", specifier = ">=3.1.0,<4" },
 ]
 
 [package.metadata.requires-dev]
@@ -541,18 +541,18 @@ dev = [
 
 [[package]]
 name = "usd-exchange"
-version = "3.1.0rc6"
+version = "3.1.0"
 source = { registry = "https://pypi.org/simple" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/6f/c3/9dc20c14ead4893ab2392908fc2c3fc1ccbc6b81c5255b238db3d98d48f3/usd_exchange-3.1.0rc6-cp311-cp311-manylinux_2_34_aarch64.whl", hash = "sha256:f5e3c9b9a825a5dc8a09ac20f2b132a68730c3302814d76f25800a45bd91ddbf", size = 26037414, upload-time = "2026-12-08T18:12:28.252Z" },
-    { url = "https://files.pythonhosted.org/packages/36/ba/6a89ef2827f129d1614745f8eaa1499f4995c8cac63cb7c81a3092c1a2f6/usd_exchange-3.1.0rc6-cp311-cp311-manylinux_2_34_x86_64.whl", hash = "sha256:8cf88e5bad5e2dacd9695d937ce85e57fba7747f6c734eecfe22edd562fa1431", size = 26766133, upload-time = "2026-12-08T18:12:51.195Z" },
-    { url = "https://files.pythonhosted.org/packages/00/1e/cc3cb32b78ab52e75633ca3633df95eb25d734a4947588f5d99cf3f3c118/usd_exchange-3.1.0rc6-cp311-cp311-win_amd64.whl", hash = "sha256:286281d8f43dbf9d4f38bc5739338d54faa2e5005b8481e024aa5a0e069e1191", size = 16044938, upload-time = "2026-12-08T18:13:12.414Z" },
-    { url = "https://files.pythonhosted.org/packages/7a/a6/220ff98846bf659ee370a4e7ee4ac0e22c472cc595ed8a389eba75fc72bf/usd_exchange-3.1.0rc6-cp312-cp312-manylinux_2_34_aarch64.whl", hash = "sha256:ec2e4916d599be78d1ee1e4fd80b9c2442192fcae994df79391b834237044f07", size = 25899689, upload-time = "2026-12-08T18:13:31.105Z" },
-    { url = "https://files.pythonhosted.org/packages/50/5d/e06985cc49d076736022bc6ef6a32938a38f5dbbdd948ca14d83b19ad488/usd_exchange-3.1.0rc6-cp312-cp312-manylinux_2_34_x86_64.whl", hash = "sha256:18ebc3c987a583b6b7f11b9dc21a0b43663f6b068c36d010c25b684d9660d065", size = 26670068, upload-time = "2026-12-08T18:13:53.986Z" },
-    { url = "https://files.pythonhosted.org/packages/09/44/9e89e3b0850accbfbe78ce925e9fc17eaccafc7a0b3a468fa69d11109feb/usd_exchange-3.1.0rc6-cp312-cp312-win_amd64.whl", hash = "sha256:80280ceb7abc92fe6d79ffe1344a6625a4b381bd189de2bb133aea33b4bee797", size = 16098578, upload-time = "2026-12-08T18:14:18.814Z" },
-    { url = "https://files.pythonhosted.org/packages/18/73/55966a526b08a9aee4d88865669a517ad0b720b67d0cfef57f018971c809/usd_exchange-3.1.0rc6-cp313-cp313-manylinux_2_34_aarch64.whl", hash = "sha256:0240ac6477b82013e888dec1c374a4b968949f2e045e030e49679c33a3a09af3", size = 25897875, upload-time = "2026-12-08T18:14:43.476Z" },
-    { url = "https://files.pythonhosted.org/packages/ad/a1/b937c2cab847425be4a06acf39b959347666c65b22dd04aab9880a41c226/usd_exchange-3.1.0rc6-cp313-cp313-manylinux_2_34_x86_64.whl", hash = "sha256:d96664035e5cfc8ad32f10c792ec7e9a8f25f56c6f4d1cdde791d2a41519c071", size = 26670368, upload-time = "2026-12-08T18:15:02.487Z" },
-    { url = "https://files.pythonhosted.org/packages/22/84/36b04ed92ec36e170f3b984600d8980113b3da1ee0f617e05e571ff1e6e4/usd_exchange-3.1.0rc6-cp313-cp313-win_amd64.whl", hash = "sha256:347aceb8f434918272a311db3d7b6e92fda03dc6a75d1fdef2bb0e02844d362d", size = 16099421, upload-time = "2026-12-08T18:15:23.861Z" },
+    { url = "https://files.pythonhosted.org/packages/fd/88/f2725629b232eb1a700d745b96f1e808d7b22c00fe763b02f3a262309aef/usd_exchange-3.1.0-cp311-cp311-manylinux_2_34_aarch64.whl", hash = "sha256:8ab5bc9c8c157ad8c098651926289e72cb2aca14bb78d0ce98a7661469f2f3de", size = 26037319, upload-time = "2026-12-10T19:27:39.946Z" },
+    { url = "https://files.pythonhosted.org/packages/35/f4/0982f82b5ebdf5ac58627b60c759250685da12aa14ee3730878c830ac16f/usd_exchange-3.1.0-cp311-cp311-manylinux_2_34_x86_64.whl", hash = "sha256:056463f453321f1acac076b7e4660c81febb21c48e443b79ac1637dab8b2015a", size = 26766051, upload-time = "2026-12-10T19:28:02.385Z" },
+    { url = "https://files.pythonhosted.org/packages/ea/85/20eb0965503bda7e6d408454b34fa0a06543f32103243ef0a5f980fdd281/usd_exchange-3.1.0-cp311-cp311-win_amd64.whl", hash = "sha256:bf5d88a6e99492867dd7dcca2f8f39a0399f47e07158873c6accd7711682ce35", size = 16016141, upload-time = "2026-12-10T19:28:24.122Z" },
+    { url = "https://files.pythonhosted.org/packages/bd/cd/92dbe073a9aa2642bfb7668609f2e688d9aff9938a78edde5c41856e99fe/usd_exchange-3.1.0-cp312-cp312-manylinux_2_34_aarch64.whl", hash = "sha256:0f474d1d7c234b49fae8f798dc32e06226b10562829035398326d4b7bf954209", size = 25899621, upload-time = "2026-12-10T19:28:57.184Z" },
+    { url = "https://files.pythonhosted.org/packages/4e/61/b19c31e0675858a0e6dec17cd98624eba8f2585061094563723ce5407f8e/usd_exchange-3.1.0-cp312-cp312-manylinux_2_34_x86_64.whl", hash = "sha256:da79caa95a4835055d9bb287b33f96c811868885d64a8fc72a6e60497379cfea", size = 26669984, upload-time = "2026-12-10T19:29:30.458Z" },
+    { url = "https://files.pythonhosted.org/packages/ad/10/de1a39d6b9ddfb8803531f869ad460aa48bb518a2831f7123012586a6ada/usd_exchange-3.1.0-cp312-cp312-win_amd64.whl", hash = "sha256:920afabb9a538567f9b805c846a102e7c39016113d4c788a9d290eb6f5f50959", size = 16069346, upload-time = "2026-12-10T19:29:52.72Z" },
+    { url = "https://files.pythonhosted.org/packages/0a/ea/517611723900d3e9ec22d9f05380b41723bd4c074cc0d23781d35efa365b/usd_exchange-3.1.0-cp313-cp313-manylinux_2_34_aarch64.whl", hash = "sha256:e377992ec24d742477a0adcb28aaaa285194943e41246ff074ebba974f0235cd", size = 25897807, upload-time = "2026-12-10T19:30:23.781Z" },
+    { url = "https://files.pythonhosted.org/packages/e4/c3/1b69bd48c7142e5c9ba1a90c20980f52ecda7faf08630ce44b3fb14966a0/usd_exchange-3.1.0-cp313-cp313-manylinux_2_34_x86_64.whl", hash = "sha256:9c7bc5fbe7eafa13bb9d94bbd77a3b6e3733253e7276642790822c1968ef9622", size = 26670284, upload-time = "2026-12-10T19:30:48.371Z" },
+    { url = "https://files.pythonhosted.org/packages/53/1e/aac248e18f3cde0c3163cab2c0f8fc138d8efa1269a9c09e3c1e55efe360/usd_exchange-3.1.0-cp313-cp313-win_amd64.whl", hash = "sha256:7f93c5943bd15b5dcaeaebf9ba62a95ef7279fcbcbe3613ebf80d3d12b60d703", size = 16099310, upload-time = "2026-12-10T19:31:12.721Z" },
 ]
 
 [package.optional-dependencies]
