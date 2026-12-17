@@ -13,9 +13,9 @@
 
 ## Fixes
 
-- Fixed a link whose parent is a merged inertial-only link being dropped along with its joint
-  - The link is now authored under the rigid body that received the merged inertia, placed through both joints
-  - Its joint keeps that rigid body as `body0`
+- Fixed a link attached to a merged inertial-only child (the KDL dummy-inertia pattern described under 0.4.0) being dropped along with its joint
+  - The link is now authored under the rigid body that received the merged inertia, and its pose includes the fixed joint to the merged child
+  - Its joint is authored with that rigid body as `body0`
 
 # 0.4.0
 

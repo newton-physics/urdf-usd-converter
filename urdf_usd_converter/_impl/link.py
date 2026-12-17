@@ -117,15 +117,18 @@ def _convert_children(
     Its own children hang from `link_prim` instead, placed through the joint to the merged child and then their own.
     """
     children = data.link_hierarchy.get_link_children(link.name)
-    joints = data.link_hierarchy.get_link_joints(link.name)
+    # a leaf link has no joints entry
+    joints = data.link_hierarchy.get_link_joints(link.name) or []
     for child, joint in zip(children, joints):
         if data.link_hierarchy.is_merged_dummy_inertia_link(child):
             _convert_children(link_prim, having_articulation_root, child, [*parent_joints, joint], data)
             continue
         child_xform = convert_link(link_prim, having_articulation_root, child, data)
-        for parent_joint in parent_joints:
-            set_transform(child_xform, parent_joint)
+        # set_transform composes on the right of the current transform, so apply the innermost joint
+        # first, then the merged children's joints from the nearest to the farthest
         set_transform(child_xform, joint)
+        for parent_joint in reversed(parent_joints):
+            set_transform(child_xform, parent_joint)
 
 
 def _no_mass_source_message(link: ElementLink, joint: ElementJoint, mimic_links: list[str]) -> str:

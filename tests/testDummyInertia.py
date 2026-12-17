@@ -199,14 +199,14 @@ class TestDummyInertiaMerge(ConverterTestCase):
         physics = stage.GetDefaultPrim().GetChild("Physics")
         self.assertNotIn("side_inertia_joint", {child.GetName() for child in physics.GetChildren()})
 
-    def test_descendant_of_merged_dummy_inertia_is_kept(self):
+    def _convert_descendant(self, name: str) -> tuple[Usd.Stage, Usd.Prim, UsdPhysics.RevoluteJoint]:
         """
-        A link whose parent is a merged inertial-only child is still authored.
+        Convert one of the dummy-inertia-descendant samples and return its stage, the wheel and the wheel's joint.
 
-        The wheel hangs from the merged child, so it moves to the surviving parent and is placed
-        through both joints. Its joint keeps the wheel and uses the parent as body0.
+        The merged inertial-only child is not authored; the wheel moves under the base, and its joint keeps
+        the wheel and uses the base as body0.
         """
-        input_path = "tests/data/dummy_inertia_descendant.urdf"
+        input_path = f"tests/data/{name}.urdf"
         output_dir = self.tmpDir()
 
         converter = urdf_usd_converter.Converter()
@@ -224,14 +224,48 @@ class TestDummyInertiaMerge(ConverterTestCase):
         self.assertTrue(wheel.HasAPI(UsdPhysics.RigidBodyAPI))
         self.assertAlmostEqual(UsdPhysics.MassAPI(base).GetMassAttr().Get(), 10.0, places=6)
 
-        # (0.1, 0, 0) then a quarter turn about z, then (0, 0.2, 0.1): the wheel sits at (-0.1, 0, 0.1).
-        local = UsdGeom.Xformable(wheel).GetLocalTransformation()
-        self.assertTrue(Gf.IsClose(local.ExtractTranslation(), Gf.Vec3d(-0.1, 0.0, 0.1), 1e-6))
-        self.assertTrue(Gf.IsClose(local.TransformDir(Gf.Vec3d(1, 0, 0)), Gf.Vec3d(0, 1, 0), 1e-6))
-
         physics = stage.GetDefaultPrim().GetChild("Physics")
         self.assertEqual({child.GetName() for child in physics.GetChildren()}, {"root_joint", "wheel_joint"})
         wheel_joint = UsdPhysics.RevoluteJoint(physics.GetChild("wheel_joint"))
         self.assertTrue(wheel_joint)
-        self.assertEqual(wheel_joint.GetBody0Rel().GetTargets(), ["/dummy_inertia_descendant/Geometry/base"])
-        self.assertEqual(wheel_joint.GetBody1Rel().GetTargets(), ["/dummy_inertia_descendant/Geometry/base/wheel"])
+        self.assertEqual(wheel_joint.GetBody0Rel().GetTargets(), [base.GetPath()])
+        self.assertEqual(wheel_joint.GetBody1Rel().GetTargets(), [wheel.GetPath()])
+        return stage, wheel, wheel_joint
+
+    def _assert_wheel_pose(self, wheel: Usd.Prim, wheel_joint: UsdPhysics.RevoluteJoint, translation: Gf.Vec3d, x_to: Gf.Vec3d, y_to: Gf.Vec3d):
+        """
+        Check the wheel's pose in the base frame, on its transform and on its joint's frames.
+
+        `x_to` and `y_to` are where the wheel's x and y axes point in the base frame.
+        """
+        local = UsdGeom.Xformable(wheel).GetLocalTransformation()
+        self.assertTrue(Gf.IsClose(local.ExtractTranslation(), translation, 1e-6))
+        self.assertTrue(Gf.IsClose(local.TransformDir(Gf.Vec3d(1, 0, 0)), x_to, 1e-6))
+        self.assertTrue(Gf.IsClose(local.TransformDir(Gf.Vec3d(0, 1, 0)), y_to, 1e-6))
+
+        # The joint frame is the wheel's own frame: at the wheel's origin in body1, and at the wheel's pose in body0.
+        self.assertTrue(Gf.IsClose(Gf.Vec3d(wheel_joint.GetLocalPos1Attr().Get()), Gf.Vec3d(0, 0, 0), 1e-6))
+        rot1 = Gf.Rotation(Gf.Quatd(wheel_joint.GetLocalRot1Attr().Get()))
+        self.assertTrue(Gf.IsClose(rot1.TransformDir(Gf.Vec3d(1, 0, 0)), Gf.Vec3d(1, 0, 0), 1e-6))
+        self.assertTrue(Gf.IsClose(rot1.TransformDir(Gf.Vec3d(0, 1, 0)), Gf.Vec3d(0, 1, 0), 1e-6))
+        self.assertTrue(Gf.IsClose(Gf.Vec3d(wheel_joint.GetLocalPos0Attr().Get()), translation, 1e-6))
+        rot0 = Gf.Rotation(Gf.Quatd(wheel_joint.GetLocalRot0Attr().Get()))
+        self.assertTrue(Gf.IsClose(rot0.TransformDir(Gf.Vec3d(1, 0, 0)), x_to, 1e-6))
+        self.assertTrue(Gf.IsClose(rot0.TransformDir(Gf.Vec3d(0, 1, 0)), y_to, 1e-6))
+
+    def test_descendant_of_merged_dummy_inertia_is_kept(self):
+        """
+        A link whose parent is a merged inertial-only child is still authored, placed through both joints.
+        """
+        _, wheel, wheel_joint = self._convert_descendant("dummy_inertia_descendant")
+        # (0.1, 0, 0) and a quarter turn about z, then (0, 0.2, 0.1): the wheel sits at (-0.1, 0, 0.1), turned a quarter about z.
+        self._assert_wheel_pose(wheel, wheel_joint, Gf.Vec3d(-0.1, 0.0, 0.1), Gf.Vec3d(0, 1, 0), Gf.Vec3d(-1, 0, 0))
+
+    def test_descendant_of_merged_dummy_inertia_composes_rotations_in_order(self):
+        """
+        The joint to the merged child applies before the descendant's own joint, which matters when their rotations do not commute.
+        """
+        _, wheel, wheel_joint = self._convert_descendant("dummy_inertia_descendant_rotated")
+        # Rx(90) maps the wheel joint's (0, 0.2, 0.1) to (0, -0.1, 0.2), so the wheel sits at (0.1, -0.1, 0.2).
+        # Rx(90) * Rz(90) sends x to z and y to -x; the reversed order, Rz(90) * Rx(90), would send x to y.
+        self._assert_wheel_pose(wheel, wheel_joint, Gf.Vec3d(0.1, -0.1, 0.2), Gf.Vec3d(0, 0, 1), Gf.Vec3d(-1, 0, 0))
