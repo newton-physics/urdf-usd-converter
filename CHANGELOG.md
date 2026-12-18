@@ -4,6 +4,12 @@
 
 - Removed support for Python 3.10, which `tinyobjloader` 2.0 no longer supports and which reached end of life in October 2026
 
+## Features
+
+- Added glTF (`.glb` and `.gltf`) mesh support
+  - Only the meshes of the default scene are converted, with the node transforms applied to the geometry
+  - Instances of `EXT_mesh_gpu_instancing` are converted as copies of the mesh
+
 ## Dependencies
 
 - Updated to `usd-exchange>=3.1.0,<4`, which still uses OpenUSD 26.08

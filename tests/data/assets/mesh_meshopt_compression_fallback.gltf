@@ -1,0 +1,175 @@
+{
+  "asset": {
+    "generator": "urdf-usd-converter tests (meshopt compression (fallback))",
+    "version": "2.0"
+  },
+  "extensionsUsed": [
+    "EXT_meshopt_compression"
+  ],
+  "scene": 0,
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "mesh": 0,
+      "name": "Cube"
+    }
+  ],
+  "materials": [
+    {
+      "doubleSided": true,
+      "name": "red_mat",
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.8000074625015259,
+          0.0078777726739645,
+          0.005256840493530035,
+          1
+        ],
+        "metallicFactor": 0,
+        "roughnessFactor": 0.5
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Cube.001",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2
+          },
+          "indices": 3,
+          "material": 0
+        }
+      ]
+    }
+  ],
+  "accessors": [
+    {
+      "bufferView": 0,
+      "componentType": 5126,
+      "count": 196,
+      "max": [
+        1.5,
+        1.5,
+        1.5
+      ],
+      "min": [
+        -1.5,
+        -1,
+        -1.5
+      ],
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 1,
+      "componentType": 5126,
+      "count": 196,
+      "type": "VEC3"
+    },
+    {
+      "bufferView": 2,
+      "componentType": 5126,
+      "count": 196,
+      "type": "VEC2"
+    },
+    {
+      "bufferView": 3,
+      "componentType": 5123,
+      "count": 444,
+      "type": "SCALAR"
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteLength": 2352,
+      "byteOffset": 0,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 1,
+          "byteOffset": 0,
+          "byteStride": 12,
+          "byteLength": 719,
+          "count": 196,
+          "mode": "ATTRIBUTES",
+          "filter": "EXPONENTIAL"
+        }
+      },
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteLength": 2352,
+      "byteOffset": 2352,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 1,
+          "byteOffset": 720,
+          "byteStride": 12,
+          "byteLength": 525,
+          "count": 196,
+          "mode": "ATTRIBUTES",
+          "filter": "EXPONENTIAL"
+        }
+      },
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteLength": 1568,
+      "byteOffset": 4704,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 1,
+          "byteOffset": 1248,
+          "byteStride": 8,
+          "byteLength": 742,
+          "count": 196,
+          "mode": "ATTRIBUTES"
+        }
+      },
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteLength": 888,
+      "byteOffset": 6272,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 1,
+          "byteOffset": 1992,
+          "byteLength": 501,
+          "byteStride": 2,
+          "count": 444,
+          "mode": "TRIANGLES"
+        }
+      },
+      "target": 34963
+    }
+  ],
+  "buffers": [
+    {
+      "byteLength": 7160,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "fallback": true
+        }
+      },
+      "uri": "mesh_meshopt_compression_fallback_uncompressed.bin"
+    },
+    {
+      "byteLength": 2496,
+      "uri": "mesh_meshopt_compression.bin"
+    }
+  ]
+}
