@@ -89,6 +89,23 @@ def _gltf_document(primitives: list[dict] | None = None, **sections) -> dict:
     return document
 
 
+def _with_instances(document: dict, **attributes: np.ndarray) -> dict:
+    """Add EXT_mesh_gpu_instancing to node 0. Each float32 attribute gets its own buffer, buffer view, and accessor."""
+    accessors = {}
+    for name, array in attributes.items():
+        data = array.astype(np.float32).tobytes()
+        document["buffers"].append({"uri": "data:application/octet-stream;base64," + base64.b64encode(data).decode(), "byteLength": len(data)})
+        document["bufferViews"].append({"buffer": len(document["buffers"]) - 1, "byteLength": len(data)})
+        document["accessors"].append(
+            {"bufferView": len(document["bufferViews"]) - 1, "componentType": 5126, "count": len(array), "type": _ACCESSOR_TYPES[array.shape[1]]}
+        )
+        accessors[name] = len(document["accessors"]) - 1
+    document["nodes"][0]["extensions"] = {"EXT_mesh_gpu_instancing": {"attributes": accessors}}
+    document["extensionsUsed"] = ["EXT_mesh_gpu_instancing"]
+    document["extensionsRequired"] = ["EXT_mesh_gpu_instancing"]
+    return document
+
+
 class TestMeshGltf(ConverterTestCase):
     """
     tests/data/mesh_gltf.urdf references tests/data/assets/boxes.gltf (authored in Blender).
@@ -733,6 +750,73 @@ class TestMeshGltf(ConverterTestCase):
         stage = self._convert_file(document, diagnostics=[_warning(".*KHR_gaussian_splatting is skipped.*")])
 
         self.assertEqual(len(self._only_mesh(stage).GetPointsAttr().Get()), 3)
+
+    def test_instances_are_placed_copies_and_the_mesh_itself_is_not_drawn(self):
+        # Two instances of the triangle, 5 units apart in X. The node's own mesh is not drawn in addition, so there are 6 points, not 9.
+        document = _with_instances(_gltf_document(), TRANSLATION=np.array([[0, 0, 0], [5, 0, 0]]))
+
+        stage = self._convert_file(document)
+
+        points = np.asarray(self._only_mesh(stage).GetPointsAttr().Get())
+        self.assertEqual(len(points), 6)
+        np.testing.assert_allclose(points[3:] - points[:3], [[5, 0, 0]] * 3, atol=1e-6)
+
+    def test_mirrored_instance_has_reversed_winding(self):
+        document = _with_instances(_gltf_document(), SCALE=np.array([[1, 1, 1], [-1, 1, 1]]))
+
+        stage = self._convert_file(document)
+
+        # The second copy is mirrored, so its triangle is turned back to keep its front face outward.
+        self.assertEqual(list(self._only_mesh(stage).GetFaceVertexIndicesAttr().Get()), [0, 1, 2, 3, 5, 4])
+
+    def test_singular_instance_is_skipped_with_warning(self):
+        document = _with_instances(_gltf_document(), SCALE=np.array([[1, 1, 1], [0, 1, 1]]))
+
+        stage = self._convert_file(document, diagnostics=[_warning(".*A node has a singular transform. Its meshes are skipped.*")])
+
+        self.assertEqual(len(self._only_mesh(stage).GetPointsAttr().Get()), 3)
+
+    def test_instances_gltf(self):
+        # tests/data/instances_gltf.urdf references tests/data/assets/instances.gltf (authored in Blender with EXT_mesh_gpu_instancing).
+        # The glTF file has 3 instances of a cube (24 vertices, 12 triangles each) with different transforms and a double-sided material.
+        output_dir = self.tmpDir()
+        with usdex.test.ScopedDiagnosticChecker(self, [], level=usdex.core.DiagnosticsLevel.eWarning):
+            asset_path = urdf_usd_converter.Converter().convert("tests/data/instances_gltf.urdf", output_dir)
+        self.assertIsNotNone(asset_path)
+        self.assertTrue(pathlib.Path(asset_path.path).exists())
+
+        stage = Usd.Stage.Open(asset_path.path)
+        self.assertIsValidUsd(stage)
+
+        mesh = self._only_mesh(stage)
+        points = np.asarray(mesh.GetPointsAttr().Get())
+        self.assertEqual(len(points), 3 * 24)
+        self.assertEqual(len(mesh.GetFaceVertexCountsAttr().Get()), 3 * 12)
+        self.assertEqual(len(mesh.GetFaceVertexIndicesAttr().Get()), 3 * 36)
+        self.assertTrue(mesh.GetDoubleSidedAttr().Get())
+
+        # All three instance transforms (translation, rotation, scale) are baked into the mesh points.
+        # The mesh prim itself only carries the URDF visual <origin rpy="1.5707963 0 0" xyz="0 0 0"/> transform.
+        translation, _, orientation, scale = usdex.core.getLocalTransformComponentsQuat(mesh.GetPrim())
+        self.assertEqual(translation, Gf.Vec3d(0.0, 0.0, 0.0))
+        self.assertTrue(Gf.IsClose(orientation.GetReal(), np.cos(np.pi / 4.0), 1e-5))
+        self.assertTrue(Gf.IsClose(orientation.GetImaginary(), Gf.Vec3f(np.sin(np.pi / 4.0), 0.0, 0.0), 1e-5))
+        self.assertEqual(scale, Gf.Vec3f(1.0, 1.0, 1.0))
+
+        # Check the center position and bounds of each of the 3 baked cube instances.
+        # Instance 0: at (0, 0, 0), scale 0.5.
+        np.testing.assert_allclose(points[:24].mean(axis=0), [0.0, 0.0, 0.0], atol=1e-5)
+        np.testing.assert_allclose(points[:24].min(axis=0), [-0.5, -0.5, -0.5], atol=1e-5)
+        np.testing.assert_allclose(points[:24].max(axis=0), [0.5, 0.5, 0.5], atol=1e-5)
+        # Instance 1: at (2.5, 0, 0), scale 0.5.
+        np.testing.assert_allclose(points[24:48].mean(axis=0), [2.5, 0.0, 0.0], atol=1e-5)
+        np.testing.assert_allclose(points[24:48] - points[:24], [[2.5, 0.0, 0.0]] * 24, atol=1e-5)
+        # Instance 2: at (4.90355, 0, 0), scale 0.9, rotated 45 deg about Y (half-extent in X/Z is 0.9 * sqrt(2)).
+        center2 = np.array([4.90354967, 0.0, 0.0])
+        half_xz = 0.9 * np.sqrt(2.0)
+        np.testing.assert_allclose(points[48:].mean(axis=0), center2, atol=1e-5)
+        np.testing.assert_allclose(points[48:].min(axis=0), [center2[0] - half_xz, -0.9, -half_xz], atol=1e-5)
+        np.testing.assert_allclose(points[48:].max(axis=0), [center2[0] + half_xz, 0.9, half_xz], atol=1e-5)
 
     def test_malformed_file(self):
         # A property that refers to an item that does not exist is reported as a parse error, not as an exception.

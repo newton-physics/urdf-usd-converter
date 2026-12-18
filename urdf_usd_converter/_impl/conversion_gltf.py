@@ -3,6 +3,7 @@
 import pathlib
 import re
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass
 from urllib.parse import unquote
 
@@ -102,6 +103,7 @@ def convert_gltf(prim: Usd.Prim, input_path: pathlib.Path, data: ConversionData)
 
     URDF treats the whole file as one geometry, so every mesh node in the default scene is merged.
     Node transforms are baked into the points, so no UsdGeomXform is authored for the nodes.
+    The instances of EXT_mesh_gpu_instancing are baked into the points as copies of the mesh.
 
     The primitives whose COLOR_0 is used are an exception (see _vertex_colors_to_use). Their vertex colors are authored as
     the display color, which a bound material would hide, so they do not have a material and are merged into a separate mesh.
@@ -234,6 +236,30 @@ def _define_subsets(usd_mesh: UsdGeom.Mesh, geometry: _MergedGeometry):
         geom_subset.SetFamilyType(usd_mesh, UsdShade.Tokens.materialBind, UsdGeom.Tokens.partition)
 
 
+def _placed_primitives(
+    node: gltf.Node,
+    world_matrix: np.ndarray,
+    primitives: list[gltf.Primitive],
+    warn: _Warner,
+) -> Iterator[tuple[np.ndarray, gltf.Primitive, bool]]:
+    """
+    Yield (world matrix, primitive, flip winding) for each placed copy of the mesh of a node.
+
+    A node without instances places its mesh once. A node with EXT_mesh_gpu_instancing places one copy per instance,
+    and its own mesh is not drawn, as the extension specifies. A copy with a singular transform is skipped with a warning.
+    """
+    placements = [world_matrix] if node.instances is None else [world_matrix @ instance for instance in node.instances]
+    for placement in placements:
+        determinant = np.linalg.det(placement[:3, :3])
+        if determinant == 0.0 or not np.isfinite(determinant):
+            warn("A node has a singular transform. Its meshes are skipped")
+            continue
+        # With a negative determinant the winding order is reversed by the transform, so flip it back.
+        flip_winding = determinant < 0.0
+        for primitive in primitives:
+            yield placement, primitive, flip_winding
+
+
 def _merge_geometry(model: gltf.Gltf, warn: _Warner, vertex_colors: bool = False) -> _MergedGeometry | None:
     """
     Walk the default scene and merge the triangle primitives into one geometry.
@@ -290,16 +316,11 @@ def _merge_geometry(model: gltf.Gltf, warn: _Warner, vertex_colors: bool = False
             warn(f"Node {node_index} references a mesh that does not exist. It is skipped")
             continue
 
-        matrix3 = world_matrix[:3, :3]
-        determinant = np.linalg.det(matrix3)
-        if determinant == 0.0 or not np.isfinite(determinant):
-            warn("A node has a singular transform. Its meshes are skipped")
-            continue
-        # With a negative determinant the winding order is reversed by the transform, so flip it back.
-        flip_winding = determinant < 0.0
-        matrix_key = world_matrix.tobytes()
+        # Each placed copy of the mesh is merged. An instanced node places its instances, and does not draw its own mesh.
+        for world_matrix, primitive, flip_winding in _placed_primitives(node, world_matrix, model.meshes[node.mesh].primitives, warn):
+            matrix3 = world_matrix[:3, :3]
+            matrix_key = world_matrix.tobytes()
 
-        for primitive in model.meshes[node.mesh].primitives:
             if primitive.mode not in gltf.TRIANGLE_MODES:
                 # 0 (POINTS) to 3 (LINE_STRIP) are not geometry for URDF. The loader has already warned about these.
                 continue

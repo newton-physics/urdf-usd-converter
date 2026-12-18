@@ -22,6 +22,7 @@ __all__ = ["Gltf", "load"]
 
 # Extensions that may appear in extensionsRequired without failing the load.
 _SUPPORTED_REQUIRED = {
+    "EXT_mesh_gpu_instancing",
     "KHR_mesh_quantization",
     "KHR_texture_transform",
 }
@@ -96,7 +97,7 @@ def _load(path: pathlib.Path) -> Gltf:
             asset=parse_asset(document),
             scenes=scenes,
             scene=scene,
-            nodes=parse_nodes(document),
+            nodes=parse_nodes(document, source.buffers, warnings),
             meshes=parse_meshes(document, source.buffers, warnings),
             materials=parse_materials(document, warnings),
             textures=parse_textures(document),

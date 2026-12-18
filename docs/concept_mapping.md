@@ -90,7 +90,7 @@ URDF assumes that all geometry in the referenced file represents a single geomet
 
 Any visual materials in the referenced file (including MTL sidecar files in the case of OBJ) should be processed & converted to UsdShade equivalents. See [material](#material) for more details.
 
-Any other information in the referenced files should be discarded. For glTF, only the meshes of the default scene are used, with the node transforms applied to the geometry. The scene hierarchy, animations, skins, cameras, and lights are discarded.
+Any other information in the referenced files should be discarded. For glTF, only the meshes of the default scene are used, with the node transforms applied to the geometry. The instances of `EXT_mesh_gpu_instancing` are placed as copies of the mesh. The scene hierarchy, animations, skins, cameras, and lights are discarded.
 
 ### SdfLayer / UsdStage
 

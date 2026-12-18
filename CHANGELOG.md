@@ -8,6 +8,7 @@
 
 - Added glTF (`.glb` and `.gltf`) mesh support
   - Only the meshes of the default scene are converted, with the node transforms applied to the geometry
+  - Instances of `EXT_mesh_gpu_instancing` are converted as copies of the mesh
 
 ## Dependencies
 

@@ -107,6 +107,21 @@ def _triangle_mesh_document(**sections) -> tuple[_Builder, dict]:
     return builder, document
 
 
+_INSTANCING = "EXT_mesh_gpu_instancing"
+
+
+def _instanced_document(builder: _Builder, attributes: dict[str, int], **sections) -> dict:
+    """Return a document whose only node is a triangle instanced by the accessors in ``attributes``."""
+    positions, indices = builder.add_triangle()
+    return builder.document(
+        meshes=[{"primitives": [{"attributes": {"POSITION": positions}, "indices": indices}]}],
+        nodes=[{"mesh": 0, "extensions": {_INSTANCING: {"attributes": attributes}}}],
+        extensionsUsed=[_INSTANCING],
+        extensionsRequired=[_INSTANCING],
+        **sections,
+    )
+
+
 class TestGltfLoader(unittest.TestCase):
     def setUp(self):
         self.directory = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -474,6 +489,64 @@ class TestGltfLoader(unittest.TestCase):
 
         np.testing.assert_array_equal(node.matrix[:3, 3], [5, 6, 7])
         self.assertIs(gltf.local_matrix(node), node.matrix)
+
+    # EXT_mesh_gpu_instancing.
+
+    def test_instancing_reads_one_transform_per_instance(self):
+        builder = _Builder()
+        attributes = {
+            "TRANSLATION": builder.add(np.array([[0, 0, 0], [5, 0, 0]], dtype=np.float32), "VEC3", FLOAT),
+            "ROTATION": builder.add(np.array([[0, 0, 0, 1], [0, 0, 0, 1]], dtype=np.float32), "VEC4", FLOAT),
+            "SCALE": builder.add(np.array([[1, 1, 1], [2, 2, 2]], dtype=np.float32), "VEC3", FLOAT),
+        }
+        model = self._load(_instanced_document(builder, attributes))
+
+        instances = model.nodes[0].instances
+        self.assertEqual(instances.shape, (2, 4, 4))
+        np.testing.assert_allclose(instances[0], np.eye(4))
+        np.testing.assert_allclose(instances[1][:3, 3], [5, 0, 0])
+        np.testing.assert_allclose(instances[1][:3, :3], 2 * np.eye(3))
+        self.assertEqual(model.warnings, [])
+
+    def test_instancing_defaults_and_normalized_rotation(self):
+        # Only ROTATION is given. It is a normalized BYTE quaternion of 90 degrees about Z, and the other attributes keep their defaults.
+        builder = _Builder()
+        rotation = builder.add(np.array([[0, 0, 127, 127]], dtype=np.int8), "VEC4", BYTE, normalized=True)
+        model = self._load(_instanced_document(builder, {"ROTATION": rotation}))
+
+        point = model.nodes[0].instances[0] @ np.array([1.0, 0.0, 0.0, 1.0])
+        np.testing.assert_allclose(point, [0, 1, 0, 1], atol=1e-6)
+
+    def test_instancing_rejects_malformed_attributes(self):
+        cases = {
+            "must use an accessor of type VEC3": lambda b: {"TRANSLATION": b.add(np.zeros((2, 2), dtype=np.float32), "VEC2", FLOAT)},
+            "has an unsupported componentType": lambda b: {"SCALE": b.add(np.ones((1, 3), dtype=np.uint16), "VEC3", UNSIGNED_SHORT)},
+            "must be normalized when it is an integer": lambda b: {"ROTATION": b.add(np.array([[0, 0, 0, 127]], dtype=np.int8), "VEC4", BYTE)},
+            "must all have the same count": lambda b: {
+                "TRANSLATION": b.add(np.zeros((2, 3), dtype=np.float32), "VEC3", FLOAT),
+                "SCALE": b.add(np.ones((1, 3), dtype=np.float32), "VEC3", FLOAT),
+            },
+            "has a zero quaternion": lambda b: {"ROTATION": b.add(np.zeros((1, 4), dtype=np.float32), "VEC4", FLOAT)},
+        }
+        for pattern, add_attributes in cases.items():
+            with self.subTest(pattern=pattern):
+                builder = _Builder()
+                document = _instanced_document(builder, add_attributes(builder))
+
+                with self.assertRaisesRegex(GltfError, pattern):
+                    self._load(document)
+
+    def test_instancing_without_attributes_keeps_the_node_whole(self):
+        model = self._load(_instanced_document(_Builder(), {}))
+
+        self.assertIsNone(model.nodes[0].instances)
+        self.assertEqual(model.warnings, [])
+
+    def test_instancing_on_a_node_without_mesh_is_ignored_with_warning(self):
+        model = self._load(_document(nodes=[{"extensions": {_INSTANCING: {"attributes": {}}}}], extensionsUsed=[_INSTANCING]))
+
+        self.assertIsNone(model.nodes[0].instances)
+        self.assertEqual(model.warnings, [f"{_INSTANCING} is ignored on a node without a mesh."])
 
     # Accessors.
 
