@@ -6,18 +6,16 @@ import pathlib
 import numpy as np
 import usdex.core
 import usdex.test
-from pxr import Gf, Tf, Usd, UsdGeom, UsdShade
+from pxr import Gf, Usd, UsdGeom, UsdShade
 
 import urdf_usd_converter
-from tests.testMeshGltf import _POSITIONS, _gltf_document
 from tests.util.ConverterTestCase import ConverterTestCase
+from tests.util.gltf import POSITIONS as _POSITIONS
+from tests.util.gltf import gltf_document as _gltf_document
+from tests.util.gltf import warning as _warning
 from urdf_usd_converter._impl import gltf
 
 _ASSETS = pathlib.Path("tests/data/assets")
-
-
-def _warning(pattern: str) -> tuple:
-    return (Tf.TF_DIAGNOSTIC_WARNING_TYPE, pattern)
 
 
 # The warnings of materials.gltf in the order they are emitted: the UV transforms and sets (while the primitives are merged), then the materials

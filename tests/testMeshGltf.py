@@ -11,19 +11,14 @@ from pxr import Gf, Tf, Usd, UsdGeom, UsdShade
 
 import urdf_usd_converter
 from tests.util.ConverterTestCase import ConverterTestCase
+from tests.util.gltf import ACCESSOR_TYPES as _ACCESSOR_TYPES
+from tests.util.gltf import POSITIONS as _POSITIONS
+from tests.util.gltf import gltf_document as _gltf_document
+from tests.util.gltf import warning as _warning
 from urdf_usd_converter._impl import gltf
 from urdf_usd_converter._impl.conversion_gltf import _define_mesh, _MergedGeometry, _Warner
 
-_POSITIONS = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0]], dtype=np.float32)
 _NORMALS = np.array([[0, 0, 1]] * 3, dtype=np.float32)
-
-# accessor.componentType of the arrays that _gltf_document writes, and accessor.type by the number of components.
-_COMPONENT_TYPES = {np.dtype(np.float32): 5126, np.dtype(np.uint8): 5121, np.dtype(np.uint16): 5123}
-_ACCESSOR_TYPES = {1: "SCALAR", 2: "VEC2", 3: "VEC3", 4: "VEC4"}
-
-
-def _warning(pattern: str) -> tuple:
-    return (Tf.TF_DIAGNOSTIC_WARNING_TYPE, pattern)
 
 
 def _empty_model() -> gltf.Gltf:
@@ -38,55 +33,6 @@ def _empty_model() -> gltf.Gltf:
         samplers=[],
         images=[],
     )
-
-
-def _gltf_document(primitives: list[dict] | None = None, **sections) -> dict:
-    """
-    A glTF with one node and one mesh of the primitives. The sections replace the default ones. The default primitive is a triangle.
-
-    A primitive is a dict of numpy arrays: its attributes ("POSITION", "NORMAL", "TEXCOORD_0", "COLOR_0", ...) and optionally "indices".
-    The integers "mode" and "material" are written as they are. An attribute of an integer type is normalized.
-    """
-    buffer = bytearray()
-    buffer_views = []
-    accessors = []
-
-    def add_accessor(array: np.ndarray, normalized: bool = False) -> int:
-        buffer.extend(b"\x00" * (-len(buffer) % 4))
-        buffer_views.append({"buffer": 0, "byteOffset": len(buffer), "byteLength": array.nbytes})
-        buffer.extend(array.tobytes())
-        accessor = {
-            "bufferView": len(buffer_views) - 1,
-            "componentType": _COMPONENT_TYPES[array.dtype],
-            "count": len(array),
-            "type": _ACCESSOR_TYPES[array.shape[1] if array.ndim == 2 else 1],
-        }
-        if normalized:
-            accessor["normalized"] = True
-        accessors.append(accessor)
-        return len(accessors) - 1
-
-    mesh_primitives = []
-    for spec in [{"POSITION": _POSITIONS}] if primitives is None else primitives:
-        attributes = dict(spec)
-        primitive = {key: attributes.pop(key) for key in ("mode", "material") if key in attributes}
-        if "indices" in attributes:
-            primitive["indices"] = add_accessor(attributes.pop("indices"))
-        primitive["attributes"] = {name: add_accessor(array, normalized=array.dtype.kind == "u") for name, array in attributes.items()}
-        mesh_primitives.append(primitive)
-
-    document = {
-        "asset": {"version": "2.0"},
-        "scene": 0,
-        "scenes": [{"nodes": [0]}],
-        "nodes": [{"mesh": 0}],
-        "meshes": [{"primitives": mesh_primitives}],
-        "accessors": accessors,
-        "bufferViews": buffer_views,
-        "buffers": [{"uri": "data:application/octet-stream;base64," + base64.b64encode(bytes(buffer)).decode(), "byteLength": len(buffer)}],
-    }
-    document.update(sections)
-    return document
 
 
 def _with_instances(document: dict, **attributes: np.ndarray) -> dict:
