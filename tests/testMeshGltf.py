@@ -94,7 +94,9 @@ class TestMeshGltf(ConverterTestCase):
         self.assertIsNotNone(asset_path)
         self.assertTrue(pathlib.Path(asset_path.path).exists())
 
-        return Usd.Stage.Open(asset_path.path)
+        stage = Usd.Stage.Open(asset_path.path)
+        self.assertIsValidUsd(stage)
+        return stage
 
     def _get_mesh(self, stage: Usd.Stage, name: str = "boxes") -> UsdGeom.Mesh:
         geometry_scope_prim = stage.GetPrimAtPath(stage.GetDefaultPrim().GetPath().AppendChild("Geometry"))
@@ -117,7 +119,6 @@ class TestMeshGltf(ConverterTestCase):
 
     def test_boxes_gltf(self):
         stage = self._convert()
-        self.assertIsValidUsd(stage)
 
         # The Xform has the two meshes only.
         xform_prim = self._get_mesh(stage).GetPrim().GetParent()
@@ -284,7 +285,6 @@ class TestMeshGltf(ConverterTestCase):
         # This is not covered by boxes.gltf, so a glTF file is written.
         colors = np.array([[255, 0, 0, 255], [0, 255, 0, 51], [0, 0, 255, 0]], dtype=np.uint8)
         stage = self._convert_file(_gltf_document([{"POSITION": _POSITIONS, "NORMAL": _NORMALS, "COLOR_0": colors}]))
-        self.assertIsValidUsd(stage)
 
         # Every primitive has COLOR_0, so there is only one mesh. It is the mesh itself, not a child of an Xform.
         mesh_prim = self._only_mesh(stage).GetPrim()
@@ -482,7 +482,6 @@ class TestMeshGltf(ConverterTestCase):
         positions = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]], dtype=np.float32)
         indices = np.array([0, 1, 2, 0, 2, 3], dtype=np.uint16)
         stage = self._convert_file(_gltf_document([{"POSITION": positions, "indices": indices}], nodes=[{"mesh": 0, "scale": [-1, 1, 1]}]))
-        self.assertIsValidUsd(stage)
 
         normals = UsdGeom.PrimvarsAPI(self._only_mesh(stage).GetPrim()).GetPrimvar("normals")
         self.assertEqual(normals.GetInterpolation(), UsdGeom.Tokens.uniform)
@@ -492,7 +491,8 @@ class TestMeshGltf(ConverterTestCase):
         # Zero-area triangles (repeated vertex or collinear vertices) produce zero normals without NaN.
         positions = np.array([[0, 0, 0], [1, 0, 0], [2, 0, 0], [0, 1, 0]], dtype=np.float32)
         indices = np.array([0, 0, 1, 0, 1, 2, 0, 1, 3], dtype=np.uint16)
-        stage = self._convert_file(_gltf_document([{"POSITION": positions, "indices": indices}]))
+        # Validation is skipped because the zero-area triangles are invalid USD (zero normals, zero area, non-manifold edges) by design.
+        stage = self._convert_file(_gltf_document([{"POSITION": positions, "indices": indices}]), validate=False)
 
         normals = np.array(UsdGeom.PrimvarsAPI(self._only_mesh(stage).GetPrim()).GetPrimvar("normals").ComputeFlattened())
         self.assertFalse(np.isnan(normals).any())
@@ -506,7 +506,6 @@ class TestMeshGltf(ConverterTestCase):
         primitives = [{"POSITION": _POSITIONS, "NORMAL": authored_normals}, {"POSITION": shifted}]
 
         stage = self._convert_file(_gltf_document(primitives))
-        self.assertIsValidUsd(stage)
 
         normals = UsdGeom.PrimvarsAPI(self._only_mesh(stage).GetPrim()).GetPrimvar("normals")
         self.assertEqual(normals.GetInterpolation(), UsdGeom.Tokens.faceVarying)
@@ -518,8 +517,8 @@ class TestMeshGltf(ConverterTestCase):
         quad = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], dtype=np.float32)
         primitives = [
             {"POSITION": _POSITIONS, "TEXCOORD_0": uvs},
-            {"POSITION": _POSITIONS},
-            {"POSITION": quad, "indices": np.array([0, 1, 2, 0, 2, 3], dtype=np.uint16)},
+            {"POSITION": _POSITIONS + np.array([2, 0, 0], dtype=np.float32)},
+            {"POSITION": quad + np.array([4, 0, 0], dtype=np.float32), "indices": np.array([0, 1, 2, 0, 2, 3], dtype=np.uint16)},
         ]
 
         stage = self._convert_file(_gltf_document(primitives))
@@ -574,9 +573,10 @@ class TestMeshGltf(ConverterTestCase):
     def test_vertex_colors_that_are_all_one_are_ignored(self):
         # COLOR_0 of all 1 changes nothing in glTF, so the material is kept and nothing is lost. There is no warning.
         # One primitive has RGB and the other RGBA. Both stay in one mesh with a subset for each material.
+        shifted = _POSITIONS + np.array([2, 0, 0], dtype=np.float32)
         primitives = [
             {"POSITION": _POSITIONS, "NORMAL": _NORMALS, "COLOR_0": np.ones((3, 3), dtype=np.float32), "material": 0},
-            {"POSITION": _POSITIONS, "NORMAL": _NORMALS, "COLOR_0": np.ones((3, 4), dtype=np.float32), "material": 1},
+            {"POSITION": shifted, "NORMAL": _NORMALS, "COLOR_0": np.ones((3, 4), dtype=np.float32), "material": 1},
         ]
         materials = [
             {"name": "dark", "pbrMetallicRoughness": {"baseColorFactor": [0.05, 0.05, 0.05, 1]}},
@@ -594,9 +594,10 @@ class TestMeshGltf(ConverterTestCase):
     def test_vertex_colors_are_ignored_when_the_base_color_is_set(self):
         # With a baseColorFactor other than white, or with a baseColorTexture, the material is kept and COLOR_0 is ignored.
         colors = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 1]], dtype=np.float32)
+        shifted = _POSITIONS + np.array([2, 0, 0], dtype=np.float32)
         primitives = [
             {"POSITION": _POSITIONS, "NORMAL": _NORMALS, "COLOR_0": colors, "material": 0},
-            {"POSITION": _POSITIONS, "NORMAL": _NORMALS, "COLOR_0": colors, "material": 1},
+            {"POSITION": shifted, "NORMAL": _NORMALS, "COLOR_0": colors, "material": 1},
         ]
         materials = [
             {"name": "tinted", "pbrMetallicRoughness": {"baseColorFactor": [0.5, 0.5, 0.5, 1]}},
@@ -637,7 +638,9 @@ class TestMeshGltf(ConverterTestCase):
 
     # The conversion of a whole file. A file that cannot be converted warns, and the rest of the URDF is still converted.
 
-    def _convert_file(self, content: bytes | dict, file_name: str = "model.gltf", diagnostics: list[tuple] | None = None) -> Usd.Stage:
+    def _convert_file(
+        self, content: bytes | dict, file_name: str = "model.gltf", diagnostics: list[tuple] | None = None, validate: bool = True
+    ) -> Usd.Stage:
         source_dir = pathlib.Path(self.tmpDir())
         (source_dir / file_name).write_bytes(content if isinstance(content, bytes) else json.dumps(content).encode())
         (source_dir / "robot.urdf").write_text(
@@ -655,7 +658,10 @@ class TestMeshGltf(ConverterTestCase):
         with usdex.test.ScopedDiagnosticChecker(self, diagnostics or [], level=usdex.core.DiagnosticsLevel.eWarning):
             asset_path = urdf_usd_converter.Converter().convert(str(source_dir / "robot.urdf"), str(self.tmpDir()))
         self.assertIsNotNone(asset_path)
-        return Usd.Stage.Open(asset_path.path)
+        stage = Usd.Stage.Open(asset_path.path)
+        if validate:
+            self.assertIsValidUsd(stage)
+        return stage
 
     @staticmethod
     def _meshes(stage: Usd.Stage) -> list[Usd.Prim]:
@@ -708,7 +714,11 @@ class TestMeshGltf(ConverterTestCase):
         np.testing.assert_allclose(points[3:] - points[:3], [[5, 0, 0]] * 3, atol=1e-6)
 
     def test_mirrored_instance_has_reversed_winding(self):
-        document = _with_instances(_gltf_document(), SCALE=np.array([[1, 1, 1], [-1, 1, 1]]))
+        document = _with_instances(
+            _gltf_document(),
+            TRANSLATION=np.array([[0, 0, 0], [5, 0, 0]]),
+            SCALE=np.array([[1, 1, 1], [-1, 1, 1]]),
+        )
 
         stage = self._convert_file(document)
 
