@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<robot name="instances_gltf">
+  <link name="BaseLink">
+    <visual>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
+      <geometry>
+        <box size="0.2 0.2 0.2"/>
+      </geometry>
+    </visual>
+  </link>
+  <link name="link_instances_gltf">
+    <visual>
+      <origin rpy="1.5707963 0 0" xyz="0 0 0"/>
+      <geometry>
+        <mesh filename="assets/instances.gltf" />
+      </geometry>
+    </visual>
+  </link>
+  <joint name="joint_instances_gltf" type="fixed">
+    <origin rpy="0 0 0" xyz="2 0 0"/>
+    <parent link="BaseLink"/>
+    <child link="link_instances_gltf"/>
+  </joint>
+</robot>
