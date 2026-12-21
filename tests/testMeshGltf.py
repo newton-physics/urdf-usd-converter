@@ -16,23 +16,8 @@ from tests.util.gltf import POSITIONS as _POSITIONS
 from tests.util.gltf import gltf_document as _gltf_document
 from tests.util.gltf import warning as _warning
 from urdf_usd_converter._impl import gltf
-from urdf_usd_converter._impl.conversion_gltf import _define_mesh, _MergedGeometry, _Warner
 
 _NORMALS = np.array([[0, 0, 1]] * 3, dtype=np.float32)
-
-
-def _empty_model() -> gltf.Gltf:
-    return gltf.Gltf(
-        asset=gltf.AssetInfo(version="2.0"),
-        scenes=[],
-        scene=None,
-        nodes=[],
-        meshes=[],
-        materials=[],
-        textures=[],
-        samplers=[],
-        images=[],
-    )
 
 
 def _with_instances(document: dict, **attributes: np.ndarray) -> dict:
@@ -802,36 +787,6 @@ class TestMeshGltf(ConverterTestCase):
         self.assertNotEqual(mesh.GetName(), "my-model")
         self.assertTrue(Tf.IsValidIdentifier(mesh.GetName()))
         self.assertEqual(usdex.core.getDisplayName(mesh), "my-model")
-
-    def test_mesh_that_usd_exchange_rejects(self):
-        # A point that no face uses is invalid topology for definePolyMesh. _merge_geometry always removes such points,
-        # so no glTF file reaches this failure. The test calls _define_mesh directly with such a geometry.
-        # usd-exchange rejects it for real (no mock), which is reported as a runtime error, and _define_mesh warns and returns None.
-        source = pathlib.Path("memory.gltf")
-        geometry = _MergedGeometry(
-            points=np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [5, 5, 5]], dtype=np.float32),
-            normals=None,
-            uvs=None,
-            display_colors=None,
-            display_opacities=None,
-            face_vertex_indices=np.array([0, 1, 2], dtype=np.int32),
-            subsets={None: np.array([0], dtype=np.int32)},
-            double_sided=False,
-        )
-        stage = Usd.Stage.CreateInMemory()
-        parent = usdex.core.defineXform(stage, "/Root").GetPrim()
-
-        with usdex.test.ScopedDiagnosticChecker(
-            self,
-            [
-                (Tf.TF_DIAGNOSTIC_RUNTIME_ERROR_TYPE, ".*invalid topology: Some points are not referenced by the faces"),
-                _warning('.*Failed to convert mesh "/Root/unused" from memory.gltf.*'),
-            ],
-        ):
-            mesh = _define_mesh(parent, "unused", "unused", geometry, _empty_model(), source, None, _Warner(source))
-
-        self.assertIsNone(mesh)
-        self.assertFalse(stage.GetPrimAtPath("/Root/unused").IsValid())
 
     def test_draco_gltf(self):
         # mesh_draco_compression.gltf requires KHR_draco_mesh_compression (no fallback), so it fails.

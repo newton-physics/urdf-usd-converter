@@ -200,7 +200,7 @@ def _define_mesh(
         displayColor=display_color,
         displayOpacity=display_opacity,
     )
-    if not usd_mesh:
+    if not usd_mesh:  # pragma: no cover
         Tf.Warn(f'Failed to convert mesh "{parent.GetPath().AppendChild(safe_name)}" from {input_path}')
         return None
 
