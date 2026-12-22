@@ -151,7 +151,7 @@ def __create_parser() -> argparse.ArgumentParser:
         "--strict",
         action="store_true",
         default=False,
-        help="Fail conversion only when a rigid body and its descendants have no collision or positive-mass inertial",
+        help="Fail conversion on URDF specification violations or when a rigid body and its descendants have no collision or positive-mass inertial",
     )
     parser.add_argument(
         "--package",

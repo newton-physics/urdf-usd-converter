@@ -11,7 +11,7 @@ from pxr import Sdf, Tf, Usd, UsdGeom, UsdPhysics
 
 from ._flatten import export_flattened
 from .data import ConversionData, Tokens
-from .link import convert_links, validate_links_without_mass_source
+from .link import convert_links, get_links_without_mass_source_messages, validate_links_without_mass_source
 from .link_hierarchy import LinkHierarchy
 from .material import convert_materials
 from .mesh import convert_meshes
@@ -68,7 +68,7 @@ class Converter:
             ValueError: If input_file does not exist or is not a readable file.
             ValueError: If input_file cannot be parsed as a valid URDF.
             ValueError: If output_dir exists but is not a directory.
-            ValueError: If strict is set and a rigid body has no mass source.
+            ValueError: If strict is set and the URDF has specification violations or a rigid body has no mass source.
         """
         input_path = pathlib.Path(input_file)
         if not input_path.exists() or not input_path.is_file():
@@ -81,7 +81,7 @@ class Converter:
         Tf.Status(f"Converting {input_path} into {output_path}")
 
         # Parsing XML.
-        parser = URDFParser(input_path)
+        parser = URDFParser(input_path, strict=self.params.strict)
         parser.parse()
 
         # Get the package name and path of the ROS package from the CLI arguments
@@ -118,8 +118,13 @@ class Converter:
 
         # A rigid body has no mass source when neither it nor any descendant has a
         # collision or a positive-mass inertial. A visual does not count.
-        # Warn and continue unless strict is set, which fails before a stage is created.
-        validate_links_without_mass_source(data, strict=self.params.strict)
+        # Warn and continue unless strict is set, which collects all violations and fails before a stage is created.
+        if self.params.strict:
+            strict_errors = [*parser.get_spec_violations(), *get_links_without_mass_source_messages(data)]
+            if strict_errors:
+                raise ValueError(f"Strict mode failed with {len(strict_errors)} error(s):\n" + "\n".join(strict_errors))
+        else:
+            validate_links_without_mass_source(data, strict=False)
 
         # setup the main output layer (which will become an asset interface later)
         robot_name = parser.get_robot_name()

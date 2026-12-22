@@ -15,6 +15,7 @@ from .elements import (
     ElementChild,
     ElementCollision,
     ElementColor,
+    ElementCylinder,
     ElementDynamics,
     ElementGeometry,
     ElementInertia,
@@ -30,6 +31,7 @@ from .elements import (
     ElementParent,
     ElementRobot,
     ElementSafetyController,
+    ElementSphere,
     ElementTexture,
     ElementUndefined,
     ElementVerbose,
@@ -46,8 +48,9 @@ _SUPPORTED_URDF_VERSIONS = {(1, 0), (1, 1), (1, 2)}
 
 
 class URDFParser:
-    def __init__(self, input_file: Path):
+    def __init__(self, input_file: Path, strict: bool = False):
         self.input_file: Path = input_file
+        self.strict: bool = strict
         self.root_element: ElementBase = None
         self.line_info: dict[ET.Element, int] = {}
         self.line_tracking_parser = LineNumberTrackingParser()
@@ -62,6 +65,7 @@ class URDFParser:
 
         self.texture_paths: list[str] = []
         self.urdf_version: tuple[int, int] | None = None
+        self.spec_violations: list[str] = []
 
     def parse(self):
         """
@@ -158,6 +162,24 @@ class URDFParser:
 
         return undefined_elements
 
+    def get_spec_violations(self) -> list[str]:
+        """
+        Get URDF specification violations collected during parsing.
+
+        Returns:
+            A list of formatted violation messages.
+        """
+        return list(self.spec_violations)
+
+    def _record_spec_violation(self, message: str, element: ElementBase | ET.Element, warn: bool = True) -> None:
+        """
+        Record a URDF specification violation and optionally emit a warning when not in strict mode.
+        """
+        formatted = self._get_error_message(message, element)
+        self.spec_violations.append(formatted)
+        if warn and not self.strict:
+            Tf.Warn(formatted)
+
     def _convert_attribute_float3(self, element: ElementBase, name: str) -> tuple[float, float, float]:
         """
         Convert a string to a tuple of three floats.
@@ -204,11 +226,9 @@ class URDFParser:
         match = re.fullmatch(r"(\d+)\.(\d+)", version)
         parsed = (int(match.group(1)), int(match.group(2))) if match else None
         if parsed not in _SUPPORTED_URDF_VERSIONS:
-            Tf.Warn(
-                self._get_error_message(
-                    f'Unsupported version "{version}". Only 1.0, 1.1, and 1.2 are supported, so this file is converted as 1.0',
-                    node,
-                )
+            self._record_spec_violation(
+                f'Unsupported version "{version}". Only 1.0, 1.1, and 1.2 are supported, so this file is converted as 1.0',
+                node,
             )
             return (1, 0)
         return parsed
@@ -285,7 +305,7 @@ class URDFParser:
 
         # Check if the geometry type is valid.
         if prev_element_type == ElementGeometry and node.tag not in ElementGeometry.available_geometry_types:
-            Tf.Warn(self._get_error_message("Invalid geometry type", node))
+            self._record_spec_violation("Invalid geometry type", node)
 
         element = None
 
@@ -301,7 +321,7 @@ class URDFParser:
 
         # Error if using reserved tags but structure is different.
         if not element:
-            Tf.Warn(self._get_error_message("Invalid element type. This uses a reserved tag, but in the wrong place", node))
+            self._record_spec_violation("Invalid element type. This uses a reserved tag, but in the wrong place", node)
             element = ElementUndefined()
 
         element.tag = node.tag
@@ -358,12 +378,22 @@ class URDFParser:
             if "value" in node.attrib:
                 element.value = float(node.attrib["value"])
 
+        elif isinstance(element, ElementSphere):
+            if element.radius is None:
+                self._record_spec_violation("Radius is required", node, warn=False)
+
+        elif isinstance(element, ElementCylinder):
+            if element.radius is None:
+                self._record_spec_violation("Radius is required", node, warn=False)
+            if element.length is None:
+                self._record_spec_violation("Length is required", node, warn=False)
+
         elif isinstance(element, ElementMesh):
             element.scale = self._convert_attribute_float3(node, "scale")
             if "filename" in node.attrib:
                 element.filename = node.attrib["filename"]
             else:
-                Tf.Warn(self._get_error_message("Filename is required", node))
+                self._record_spec_violation("Filename is required", node)
 
         elif isinstance(element, ElementCapsule):
             self._validate_non_negative_finite(element.radius, "Radius", node)
@@ -379,21 +409,12 @@ class URDFParser:
             if "k_velocity" in node.attrib:
                 element.k_velocity = float(node.attrib["k_velocity"])
             else:
-                Tf.Warn(self._get_error_message("k_velocity is required", node))
+                self._record_spec_violation("k_velocity is required", node)
 
         elif isinstance(element, ElementInertia):
-            if "ixx" in node.attrib:
-                element.ixx = float(node.attrib["ixx"])
-            if "iyy" in node.attrib:
-                element.iyy = float(node.attrib["iyy"])
-            if "izz" in node.attrib:
-                element.izz = float(node.attrib["izz"])
-            if "ixy" in node.attrib:
-                element.ixy = float(node.attrib["ixy"])
-            if "ixz" in node.attrib:
-                element.ixz = float(node.attrib["ixz"])
-            if "iyz" in node.attrib:
-                element.iyz = float(node.attrib["iyz"])
+            for attr_name in ("ixx", "iyy", "izz", "ixy", "ixz", "iyz"):
+                if attr_name in node.attrib:
+                    setattr(element, attr_name, float(node.attrib[attr_name]))
 
         elif isinstance(element, ElementMimic):
             if "joint" in node.attrib:
@@ -597,7 +618,7 @@ class URDFParser:
                 if visual.material:
                     material = visual.material
                     if material.name and not material.color and not material.texture and material.name not in defined_material_names:
-                        Tf.Warn(self._get_error_message(f"link: Material name '{material.name}' not found", material))
+                        self._record_spec_violation(f"link: Material name '{material.name}' not found", material)
 
         for joint in self.root_element.joints:
             # Checks if parent and child links exist.
@@ -618,23 +639,21 @@ class URDFParser:
         # If no elements exist within the geometry tab of the link, an error occurs.
         for link in self.root_element.links:
             for visual in link.visuals:
-                if visual and visual.geometry:
-                    geometry = visual.geometry.shape
-                    if not geometry:
-                        Tf.Warn(
-                            self._get_error_message(
-                                "Geometry must have one of the following: box, sphere, cylinder, capsule, or mesh", visual.geometry
-                            )
-                        )
+                if not visual.geometry:
+                    self._record_spec_violation("Geometry is required", visual, warn=False)
+                elif not visual.geometry.shape:
+                    self._record_spec_violation(
+                        "Geometry must have one of the following: box, sphere, cylinder, capsule, or mesh",
+                        visual.geometry,
+                    )
             for collision in link.collisions:
-                if collision.geometry:
-                    geometry = collision.geometry.shape
-                    if not geometry:
-                        Tf.Warn(
-                            self._get_error_message(
-                                "Geometry must have one of the following: box, sphere, cylinder, capsule, or mesh", collision.geometry
-                            )
-                        )
+                if not collision.geometry:
+                    self._record_spec_violation("Geometry is required", collision, warn=False)
+                elif not collision.geometry.shape:
+                    self._record_spec_violation(
+                        "Geometry must have one of the following: box, sphere, cylinder, capsule, or mesh",
+                        collision.geometry,
+                    )
 
         # URDF 1.1: rpy and quat_xyzw cannot both be specified on the same origin.
         version = self.effective_urdf_version()
@@ -655,6 +674,16 @@ class URDFParser:
                     raise ValueError(self._get_error_message("Upper is required for revolute and prismatic joints", limit))
                 if limit.upper < limit.lower:
                     raise ValueError(self._get_error_message("Upper must be greater than or equal to lower", limit))
+        else:
+            # URDF 1.0 / 1.1: revolute and prismatic joints require <limit>, and <limit> requires effort and velocity.
+            for joint in self.root_element.joints:
+                if joint.type in ("revolute", "prismatic") and joint.limit is None:
+                    self._record_spec_violation("Limit is required for revolute and prismatic joints", joint, warn=False)
+                if joint.limit is not None:
+                    if joint.limit.effort is None:
+                        self._record_spec_violation("Effort is required", joint.limit, warn=False)
+                    if joint.limit.velocity is None:
+                        self._record_spec_violation("Velocity is required", joint.limit, warn=False)
 
     def _iter_origins(self):
         """Yield every origin pose in the robot."""
@@ -856,7 +885,7 @@ class URDFParser:
 
         # If capsule or quat_xyzw is being used and the URDF version is earlier than 1.1, output a warning.
         if used_capsule or used_quat_xyzw:
-            Tf.Warn(self._get_error_message("capsule and quat_xyzw are unavailable when the URDF version is earlier than 1.1", self.root_element))
+            self._record_spec_violation("capsule and quat_xyzw are unavailable when the URDF version is earlier than 1.1", self.root_element)
 
     def _warning_urdf_version_12(self) -> None:
         """
@@ -876,7 +905,7 @@ class URDFParser:
             message = (
                 f'Joint "{joint.name}" ignores {", ".join(present)} because the URDF version is earlier than 1.2. ' "These values are not authored"
             )
-            Tf.Warn(self._get_error_message(message, joint.limit))
+            self._record_spec_violation(message, joint.limit)
 
     def get_limit_with_default(self, limit: ElementLimit, attr_name: str) -> float | None:
         """
