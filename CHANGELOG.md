@@ -4,6 +4,13 @@
 
 - Removed support for Python 3.10, which `tinyobjloader` 2.0 no longer supports and which reached end of life in October 2026
 
+## Features
+
+- Extended `Converter(strict=True)` and `--strict` to fail on URDF specification violations, collecting all violations and missing mass-source errors before stage creation
+  - Fails on missing `<limit>` for `revolute` and `prismatic` joints and missing `effort` or `velocity` on `<limit>` in URDF 1.0 / 1.1
+  - Fails on existing parser warnings (unsupported version, invalid or empty `<geometry>`, misplaced reserved tags, missing `<mesh filename>`, missing `<safety_controller k_velocity>`, undefined material references, and version-gated features)
+  - Fails on required `urdf.xsd` attributes and elements (`<sphere radius>`, `<cylinder radius>` / `length`, and `<visual>` / `<collision>` `<geometry>`)
+
 ## Dependencies
 
 - Updated to `usd-exchange>=3.1.0,<4`, which still uses OpenUSD 26.08

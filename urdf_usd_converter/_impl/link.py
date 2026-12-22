@@ -148,6 +148,24 @@ def _no_mass_source_message(link: ElementLink, joint: ElementJoint, mimic_links:
     )
 
 
+def get_links_without_mass_source_messages(data: ConversionData) -> list[str]:
+    """
+    Collect diagnostic messages for rigid bodies whose subtree has no mass source.
+
+    `LinkHierarchy.classify_link` selects that role. A visual does not supply
+    mass. An empty link and a link with only a visual follow the same rule.
+    A descendant that supplies mass keeps the link silent.
+    """
+    messages: list[str] = []
+    mimic_links = data.link_hierarchy.referenced_link_names_by_mimic_joint
+    for link in data.urdf_parser.get_root_element().links:
+        if data.link_hierarchy.classify_link(link) is not LinkRole.NO_MASS_SOURCE:
+            continue
+        joint = data.link_hierarchy.get_parent_joint(link.name)
+        messages.append(_no_mass_source_message(link, joint, mimic_links))
+    return messages
+
+
 def validate_links_without_mass_source(data: ConversionData, strict: bool = False) -> None:
     """
     Report a rigid body whose subtree has no mass source.
@@ -157,13 +175,7 @@ def validate_links_without_mass_source(data: ConversionData, strict: bool = Fals
     A descendant that supplies mass keeps the link silent. `strict` fails
     conversion instead of warning.
     """
-    messages: list[str] = []
-    mimic_links = data.link_hierarchy.referenced_link_names_by_mimic_joint
-    for link in data.urdf_parser.get_root_element().links:
-        if data.link_hierarchy.classify_link(link) is not LinkRole.NO_MASS_SOURCE:
-            continue
-        joint = data.link_hierarchy.get_parent_joint(link.name)
-        messages.append(_no_mass_source_message(link, joint, mimic_links))
+    messages = get_links_without_mass_source_messages(data)
     if not messages:
         return
     if strict:
